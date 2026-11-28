@@ -1,8 +1,10 @@
-# Publishes the site to GitHub Pages. Run it by hand from the Actions tab, after choosing
-# Settings > Pages > Source: GitHub Actions.
+# Publishes the site to GitHub Pages on every push to main (and by hand from the Actions tab).
+# Needs Settings > Pages > Source: GitHub Actions.
 name: Publish the site
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:

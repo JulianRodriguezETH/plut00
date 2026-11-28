@@ -1,7 +1,7 @@
 {
   "name": "plut00",
   "version": "1.0.0",
-  "description": "Plut00: a one-question trivia duel. The first right answer takes the pot. Demo with play money.",
+  "description": "Plut00: a one-question trivia duel. The first right answer takes the pot.",
   "license": "MIT",
   "scripts": {
     "dev": "next dev",
@@ -25,6 +25,5 @@
   "engines": {
     "node": ">=20.9"
   },
-  "private": true,
-  "author": "Juan Sebastián Pineda and Julián Rodríguez"
+  "private": true
 }

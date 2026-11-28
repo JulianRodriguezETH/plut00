@@ -130,17 +130,9 @@ npm run test:e2e     # 11 checks in a real browser; needs Playwright (npm i -D p
 The browser run plays duels with keyboard, mouse and touch, reloads in the middle of one, opens a second tab, breaks
 the purse on purpose, pits two players against each other through the server, and then stops the server mid-search.
 
-## Credits
-
-Made by **Juan Sebastián Pineda** ([@harucito](https://github.com/harucito)) and **Julián Rodríguez**
-([@JulianRodriguezETH](https://github.com/JulianRodriguezETH)).
-
-The drawing, the skull animations and the sounds are by Julián Rodríguez.
-
-Type: Jersey 10 and Jersey 20, by The Soft Type Project Authors, under the SIL Open Font License.
-
 ## Licence
 
 The code is under the [MIT licence](LICENSE). The drawing, the skull clips and the sounds in `public/media` and `docs`
-are not: they are © Julián Rodríguez, all rights reserved, and are here to be seen and heard as part of Plut00, not
-reused.
+are not covered by it: all rights reserved.
+
+The type is Jersey 10 and Jersey 20, by The Soft Type Project Authors, under the SIL Open Font License.

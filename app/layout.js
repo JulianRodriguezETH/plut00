@@ -7,7 +7,7 @@ import { asset } from '@/lib/base.mjs';
 
 export const metadata = {
   title: 'Plut00',
-  description: 'A one-question trivia duel: the first right answer takes the pot. Demo with play money.',
+  description: 'A one-question trivia duel: the first right answer takes the pot.',
   icons: { icon: asset('/favicon.ico'), apple: asset('/apple-touch-icon.png') },
 };
 

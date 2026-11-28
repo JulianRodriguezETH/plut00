@@ -1,5 +1,5 @@
 // Plut00 match server: pairs two players who chose the same stake and referees one question.
-// It holds no money: this is the play-money demo. Run it with `npm run server` and point the site at it with
+// It holds no money: Plut00 is played with play money. Run it with `npm run server` and point the site at it with
 // NEXT_PUBLIC_MATCH_SERVER=http://localhost:4000 (see README).
 //
 // Events are the same ones the practice engine speaks (lib/practice.mjs).

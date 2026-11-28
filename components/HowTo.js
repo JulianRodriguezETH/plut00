@@ -20,7 +20,7 @@ export default function HowTo({ open, onClose }) {
         <li>A wrong answer locks you out for {LOCK_MS / 1000} seconds, and your rival is still playing.</li>
         <li>If nobody gets it in time, both stakes go back.</li>
       </ol>
-      <p>This is a demo. The SOL here is play money kept in your browser; nothing touches a wallet or a blockchain.</p>
+      <p>The SOL here is play money kept in your browser; nothing touches a wallet or a blockchain.</p>
       <button className="primary" onClick={onClose}>Got it</button>
     </dialog>
   );

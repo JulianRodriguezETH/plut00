@@ -198,7 +198,7 @@ export default function Page() {
       </main>
 
       <footer className="foot">
-        <p>A demo with play money: no wallet, no real SOL. Made by Juan Sebastián Pineda and Julián Rodríguez.</p>
+        <p>Play money only: no wallet, no real SOL.</p>
         {played > 0 && (
           <p className="record">
             <span>{purse.wins} won, {purse.losses} lost{purse.draws ? `, ${purse.draws} tied` : ''}</span>
