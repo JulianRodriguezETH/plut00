@@ -1,0 +1,323 @@
+/* Plut00. Black, one bone-white frame in the middle, the drawing inside it, one button under it.
+   Two pixel faces: a coarse one that speaks, a fine one that explains. Both are drawn on a grid, so sizes stay on
+   whole multiples (10px for the coarse, 20px for the fine) to keep them sharp. Red means only: locked, lost, late. */
+
+:root {
+  --void: #000000;
+  --bone: #f2efe6;
+  --blood: #ff1f1f;
+  --wash: #ff5c9e;          /* the pink of the drawing; used for the rival and nothing else */
+  --ash: #948f85;
+  --line: rgba(242, 239, 230, 0.26);
+  --loud: 'Jersey 10', 'Courier New', monospace;
+  --plain: 'Jersey 20', 'Courier New', monospace;
+  --pad: clamp(16px, 3.2vw, 44px);
+  --frame-w: 900px;
+  --frame-h: clamp(330px, calc(100dvh - 334px), 560px);
+  --out: 34px;              /* how far the drawing climbs over the frame, above and below */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--void);
+  color: var(--bone);
+  font-family: var(--plain);
+  font-size: 20px;
+  line-height: 1.3;
+  font-synthesis: none;
+  font-variant-numeric: tabular-nums;
+  overflow-x: hidden;
+}
+
+h1, h2, p, ol, ul { margin: 0; font-weight: 400; font-size: inherit; }
+ul, ol { padding: 0; list-style: none; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+button:disabled { cursor: default; }
+img, video { display: block; max-width: 100%; }
+b { font-weight: 400; }
+
+:focus-visible { outline: 2px solid var(--bone); outline-offset: 3px; }
+
+/* ---------- the page ---------- */
+
+.shell {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: 0 var(--pad);
+  max-width: 1360px;
+  margin: 0 auto;
+}
+
+.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 26px 0 0; }
+
+.wordmark { font-family: var(--loud); font-size: 40px; line-height: 1; letter-spacing: 0.08em; color: inherit; text-decoration: none; transition: opacity 0.12s; }
+.wordmark:hover { opacity: 0.7; }
+
+.balance { color: var(--ash); white-space: nowrap; }
+.balance span { font-family: var(--loud); font-size: 30px; line-height: 1; color: var(--bone); margin-right: 4px; }
+
+.stage { display: grid; align-items: center; justify-items: center; padding: calc(var(--out) + 4px) 0 10px; min-height: 0; }
+
+.foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 24px; padding: 0 0 22px; color: var(--ash); }
+.record { display: flex; align-items: center; gap: 12px; white-space: nowrap; }
+.streak { display: flex; gap: 5px; }
+.streak i { width: 10px; height: 10px; border: 1px solid var(--ash); }
+.streak i.win { background: var(--bone); border-color: var(--bone); }
+.streak i.lose { background: var(--blood); border-color: var(--blood); }
+.streak i:first-child { animation: pop 0.3s var(--ease) both; }
+@keyframes pop { from { transform: scale(0); } }
+
+/* ---------- a screen: the frame, and one short strip under it ---------- */
+
+.screen { width: min(100%, var(--frame-w)); display: grid; justify-items: center; gap: 22px; }
+
+/* every screen draws the same frame in the same place, so it never seems to move; only what is inside changes */
+.box { position: relative; width: 100%; min-height: var(--frame-h); border: 1px solid var(--bone); display: grid; }
+.box > * { animation: arrive 0.28s var(--ease) both; }
+@keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
+
+.under { display: grid; justify-items: center; align-content: start; gap: 14px; min-height: 134px; text-align: center; }
+.under > * { animation: arrive 0.28s 0.04s var(--ease) both; }
+.row { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 12px; }
+.line { color: var(--ash); max-width: 640px; text-wrap: balance; min-height: 26px; }
+.line q { color: var(--bone); }
+
+.links { display: flex; }
+.links button { color: var(--ash); padding: 0 14px; line-height: 1.1; transition: color 0.12s; }
+.links button + button { border-left: 1px solid var(--line); }
+.links button:hover { color: var(--bone); }
+
+/* ---------- buttons ---------- */
+
+.primary, .ghost, .chip { font-family: var(--loud); font-size: 30px; line-height: 1; min-height: 54px; padding: 0 26px 2px; border: 1px solid var(--bone); transition: background 0.12s, border-color 0.12s, color 0.12s, transform 0.08s; }
+
+.primary:hover:not(:disabled) { background: var(--bone); color: var(--void); }
+.primary:active:not(:disabled) { transform: translateY(2px); }
+.primary:disabled { color: var(--ash); border-color: var(--line); }
+a.primary { display: inline-grid; place-items: center; color: inherit; text-decoration: none; }
+
+.ghost { border-color: transparent; color: var(--ash); padding: 0 16px 2px; }
+.ghost:hover { color: var(--bone); }
+
+.choice { display: flex; align-items: center; }
+.chip { border-color: transparent; color: var(--ash); padding: 0 12px 2px; }
+.chip:hover:not(:disabled) { color: var(--bone); }
+.chip[aria-checked='true'] { color: var(--bone); border-color: var(--line); }
+.chip:disabled { opacity: 0.4; text-decoration: line-through; }
+
+.name { display: flex; align-items: baseline; gap: 10px; color: var(--ash); }
+.name input { width: 170px; background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: 2px 0; color: var(--bone); }
+.name input:focus { outline: 0; border-color: var(--bone); }
+
+.notice { color: var(--wash); max-width: 560px; }
+
+/* ---------- home: the drawing, too big for its frame ---------- */
+
+.home .box { place-items: center; }
+.art {
+  position: relative;
+  height: calc(var(--frame-h) + var(--out) * 2 - 2px);
+  max-width: 92%;
+  aspect-ratio: 960 / 1319;
+  margin: calc(var(--out) * -1) 0;
+  pointer-events: none;
+  /* it leans towards the pointer */
+  transform: translate3d(calc(var(--px, 0) * -14px), calc(var(--py, 0) * -9px), 0);
+  transition: transform 0.6s var(--ease);
+}
+.home .box > .art { animation: none; }            /* the drawing has its own entrance */
+.art picture { display: block; width: 100%; height: 100%; }
+.art img { width: 100%; height: 100%; object-fit: contain; }
+.art .ink { animation: develop 1.5s ease-out both; }
+.art .wash {
+  position: absolute; inset: 0;
+  mix-blend-mode: screen;
+  transform: translate3d(calc(var(--px, 0) * -18px), calc(var(--py, 0) * -12px), 0);
+  transition: transform 0.9s var(--ease);
+  animation: bleed 2.6s ease-out both;
+}
+.art .wash img { animation: breathe 7s ease-in-out 2.6s infinite alternate; }
+/* the ink develops out of the black, then the pink seeps in */
+@keyframes develop { from { opacity: 0; filter: blur(12px) brightness(2); } }
+@keyframes bleed { 0%, 35% { opacity: 0; } }
+@keyframes breathe { to { opacity: 0.55; } }
+
+/* ---------- queue, result and the two fault pages: one thing in the middle of the frame ---------- */
+
+.queue .box, .result .box { overflow: hidden; }            /* a clip never paints over the frame */
+.scene { align-self: center; display: grid; justify-items: center; gap: 6px; padding: 24px; text-align: center; }
+.scene h2 { font-family: var(--loud); font-size: 50px; line-height: 0.92; }
+.skull { width: min(300px, 58vw); height: auto; aspect-ratio: 1; object-fit: cover; }
+.result.win .skull { width: min(400px, 78vw); margin: -30px 0 -44px; }        /* this clip is framed wider, to make room for the flames */
+.skull.still { width: 170px; margin: 40px 0; image-rendering: pixelated; opacity: 0.8; }
+
+.dots { display: inline-block; width: 0; }
+.dots::after { content: ''; animation: dots 1.4s steps(4, end) infinite; }
+@keyframes dots { 25% { content: '.'; } 50% { content: '..'; } 75%, 100% { content: '...'; } }
+
+.result.lose h2 { color: var(--blood); }
+.change { color: var(--ash); }
+.change span { font-family: var(--loud); font-size: 40px; line-height: 1; color: var(--bone); margin-right: 6px; }
+.result.lose .change span { color: var(--blood); }
+.result.draw .change span { color: var(--ash); }
+
+/* ---------- duel ---------- */
+
+.duel .box { grid-template-rows: auto 1fr; gap: 14px; padding: 22px clamp(16px, 4vw, 44px) 28px; }
+
+.sides { display: grid; grid-template-columns: auto 1fr auto 1fr auto; align-items: center; gap: 14px; }
+.side { position: relative; font-family: var(--loud); font-size: 30px; line-height: 1; transition: color 0.15s; }
+.side.rival { color: var(--wash); }
+.side.rival.locked { color: var(--ash); }
+.side.you.locked { color: var(--blood); }
+.tag { font-family: var(--plain); font-style: normal; font-size: 20px; color: var(--ash); margin-left: 8px; }
+.tag:empty { display: none; }
+.rule { height: 1px; background: var(--line); }
+.pot { color: var(--ash); white-space: nowrap; }
+.pot b { color: var(--bone); margin-left: 4px; }
+
+/* a lock is a line that burns down: under the answers for you, under the name for your rival */
+.burn { position: absolute; left: 0; right: 0; height: 3px; background: var(--blood); transform-origin: left; animation: burn var(--lock, 5000ms) linear both; }
+.side .burn { bottom: -8px; height: 2px; background: var(--wash); animation-duration: 5000ms; }
+.answers .burn { bottom: -10px; }
+@keyframes burn { to { transform: scaleX(0); } }
+
+/* who you face, before the question */
+.versus { align-self: center; display: grid; gap: 2px; padding-bottom: 14px; }
+.versus p { font-family: var(--loud); font-size: 90px; line-height: 0.86; }
+.vs-you { animation: from-left 0.42s var(--ease) both; }
+.versus .vs-mid { font-family: var(--plain); font-size: 20px; line-height: 1.3; color: var(--ash); justify-self: center; animation: arrive 0.3s 0.22s var(--ease) both; }
+.vs-rival { justify-self: end; color: var(--wash); animation: from-right 0.42s 0.1s var(--ease) both; }
+.fuse { display: block; height: 1px; margin-top: 30px; background: var(--line); }
+.fuse span { display: block; height: 100%; background: var(--bone); transform-origin: left; animation: fill linear both; }
+@keyframes from-left { from { opacity: 0; transform: translateX(-40px); } }
+@keyframes from-right { from { opacity: 0; transform: translateX(40px); } }
+@keyframes fill { from { transform: scaleX(0); } }
+
+/* the question */
+.duel .box > .round { align-self: center; display: grid; gap: 18px; animation: none; }
+.round > * { animation: arrive 0.22s var(--ease) both; }
+
+.clock { display: grid; grid-template-columns: 1fr 44px; align-items: center; gap: 16px; }
+.clock b { font-family: var(--loud); font-size: 50px; line-height: 0.8; text-align: right; transition: color 0.2s; }
+.bar { height: 4px; background: var(--line); overflow: hidden; }
+.bar span { display: block; height: 100%; background: var(--bone); transform-origin: left; animation: burn linear both; transition: background 0.2s; }
+.clock.urgent b { color: var(--blood); animation: beat 1s steps(2, jump-none) infinite; }
+.clock.urgent .bar span { background: var(--blood); }
+.is-over .bar span { animation-play-state: paused; }
+@keyframes beat { 50% { opacity: 0.45; } }
+
+.question { font-family: var(--loud); font-size: 40px; line-height: 0.95; text-wrap: balance; min-height: 76px; display: grid; align-items: end; }
+
+.answers { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; animation: none; }
+.answer {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 8px 16px 10px;
+  border: 1px solid var(--line);
+  text-align: left;
+  font-family: var(--loud);
+  font-size: 30px;
+  line-height: 0.95;
+  transition: border-color 0.1s, background 0.1s, color 0.1s, opacity 0.2s;
+  animation: arrive 0.2s calc(0.06s + var(--i) * 0.04s) var(--ease) both;
+}
+.answer kbd { font-family: var(--plain); font-size: 20px; line-height: 1; color: var(--ash); width: 20px; text-align: center; transition: inherit; }
+.answer:hover:not(:disabled) { border-color: var(--bone); }
+.answer:active:not(:disabled) { background: var(--bone); color: var(--void); }
+.answer.missed { border-color: var(--blood); color: var(--blood); text-decoration: line-through; animation: miss 0.3s; }
+.answer.missed kbd { color: var(--blood); }
+.answers.locked .answer:not(.missed) { opacity: 0.38; }
+@keyframes miss { 25% { transform: translateX(-6px); } 50% { transform: translateX(5px); } 75% { transform: translateX(-3px); } }
+
+/* the end: the right answer lights up, everything else steps back */
+.is-over .answer:not(.right):not(.missed) { opacity: 0.3; }
+.answer.right { background: var(--bone); border-color: var(--bone); color: var(--void); animation: lit 0.5s steps(3, jump-none); }
+.answer.right kbd { color: var(--void); }
+@keyframes lit { 0%, 66% { background: transparent; color: var(--bone); } 33% { background: var(--bone); color: var(--void); } }
+
+.note.win { color: var(--bone); }
+.note.lose { color: var(--blood); }
+
+/* ---------- how to play ---------- */
+
+.howto {
+  width: min(92vw, 560px);
+  padding: clamp(22px, 4vw, 36px);
+  border: 1px solid var(--bone);
+  background: var(--void);
+  color: var(--bone);
+}
+.howto::backdrop { background: rgba(0, 0, 0, 0.8); }
+.howto[open] { display: grid; gap: 18px; animation: arrive 0.2s var(--ease) both; }
+.howto h2 { font-family: var(--loud); font-size: 50px; line-height: 0.9; }
+.howto ol { counter-reset: step; display: grid; gap: 10px; }
+.howto li { counter-increment: step; display: grid; grid-template-columns: 28px 1fr; }
+.howto li::before { content: counter(step); color: var(--ash); }
+.howto p { color: var(--ash); }
+.howto .primary { justify-self: start; }
+
+/* ---------- short screens: the duel tightens so the frame keeps its size ---------- */
+
+@media (max-height: 780px) and (min-width: 761px) {
+  .duel .box { padding-top: 16px; padding-bottom: 20px; gap: 8px; }
+  .duel .box > .round { gap: 12px; }
+  .clock b { font-size: 40px; }
+  .question { font-size: 30px; min-height: 58px; }
+  .answer { min-height: 52px; padding-top: 4px; padding-bottom: 6px; }
+  .versus p { font-size: 70px; }
+  .skull { width: 220px; }
+  .result.win .skull { width: 260px; margin: -22px 0 -30px; }
+  .scene { padding: 12px; }
+  .scene h2 { font-size: 40px; }
+  .change span { font-size: 30px; }
+}
+
+/* ---------- small screens ---------- */
+
+@media (max-width: 760px) {
+  :root { --out: 22px; --frame-h: clamp(340px, calc(100dvh - 430px), 520px); }
+  .top { padding-top: 16px; }
+  .wordmark { font-size: 30px; }
+  .balance span { font-size: 20px; font-family: var(--plain); }
+  .stage { align-items: start; }
+  .screen { gap: 18px; }
+  .under { min-height: 0; gap: 12px; width: 100%; }
+  .foot { padding: 14px 0; }
+
+  .home .row { width: 100%; }
+  .home .primary { flex: 1 1 100%; }
+  .chip { padding: 0 10px 2px; min-height: 46px; }
+
+  .duel .box { padding: 16px 14px 22px; }
+  .duel .box > .round { align-self: start; }
+  .versus p { font-size: 50px; }
+  .question { font-size: 30px; min-height: 86px; }
+  .answers { grid-template-columns: 1fr; }
+  .answer { min-height: 56px; }
+  .scene h2 { font-size: 40px; }
+  .skull { width: 220px; }
+  .result.win .skull { width: 300px; }
+}
+
+@media (max-width: 420px) {
+  .pot { font-size: 0; }                               /* just the number between the two names */
+  .pot b { font-size: 20px; margin: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .box > *, .under > *, .round > *, .answer, .answer.missed, .answer.right, .howto[open],
+  .art .ink, .art .wash, .art .wash img, .versus p, .streak i, .clock.urgent b { animation: none; }
+  .art, .art .wash { transform: none; }
+  .dots::after { animation: none; content: '...'; }
+}
