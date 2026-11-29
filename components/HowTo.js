@@ -20,7 +20,8 @@ export default function HowTo({ open, onClose }) {
         <li>A wrong answer locks you out for {LOCK_MS / 1000} seconds, and your rival is still playing.</li>
         <li>If nobody gets it in time, both stakes go back.</li>
       </ol>
-      <p>The SOL here is play money kept in your browser; nothing touches a wallet or a blockchain.</p>
+      <p>Duels use SOL on Solana devnet, free test money with no value. Both stakes go into an escrow program on chain and
+        the program pays the winner; nobody holds them in between.</p>
       <button className="primary" onClick={onClose}>Got it</button>
     </dialog>
   );

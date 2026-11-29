@@ -1,6 +1,6 @@
 'use client';
 // If a screen throws, the game says so and offers a way back instead of leaving a blank page.
-// A stake that was on the table is returned the next time the page loads (see lib/purse.mjs).
+// A stake already in a duel is safe in the escrow program on chain: the referee or the time limit returns it.
 
 export default function Error({ reset }) {
   return (
@@ -12,7 +12,7 @@ export default function Error({ reset }) {
             <div className="scene"><h2>Something broke.</h2></div>
           </div>
           <div className="under">
-            <p className="line">The duel could not go on. If a stake was on the table, it is back in your purse.</p>
+            <p className="line">The duel could not go on. Any stake already in a duel is safe in the escrow and comes back to your wallet.</p>
             <div className="row">
               <button className="primary" onClick={() => window.location.reload()}>Reload the game</button>
               <button className="ghost" onClick={reset}>Try again</button>

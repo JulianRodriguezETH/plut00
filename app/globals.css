@@ -118,6 +118,17 @@ a.primary { display: inline-grid; place-items: center; color: inherit; text-deco
 
 .notice { color: var(--wash); max-width: 560px; }
 
+/* ---------- the wallet ---------- */
+
+.wallet { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.wallet img { border-radius: 3px; }
+.walleticon { display: inline-block; vertical-align: -4px; margin-right: 10px; border-radius: 4px; }
+.muted { color: var(--ash); }
+.chainlink { color: var(--bone); text-underline-offset: 3px; }
+.chainlink:hover { color: var(--wash); }
+.textbutton { color: var(--ash); text-decoration: underline; text-underline-offset: 3px; margin-left: 8px; }
+.textbutton:hover { color: var(--bone); }
+
 /* ---------- home: the drawing, too big for its frame ---------- */
 
 .home .box { place-items: center; }

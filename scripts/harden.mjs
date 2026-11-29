@@ -11,7 +11,8 @@ import { join } from 'node:path';
 const OUT = new URL('../out/', import.meta.url).pathname;
 const base = (process.env.NEXT_PUBLIC_BASE_PATH || '').replace(/\/$/, '');
 const server = (process.env.NEXT_PUBLIC_MATCH_SERVER || '').replace(/\/$/, '');
-const connect = ["'self'", ...(server ? [server, server.replace(/^http/, 'ws')] : [])].join(' ');
+const solana = server ? (process.env.NEXT_PUBLIC_SOLANA_RPC || 'https://api.devnet.solana.com').replace(/\/$/, '') : '';
+const connect = ["'self'", ...(server ? [server, server.replace(/^http/, 'ws'), new URL(solana).origin] : [])].join(' ');
 
 const pages = readdirSync(OUT, { recursive: true }).filter((f) => f.endsWith('.html')).map((f) => join(OUT, f));
 const hashes = new Set();

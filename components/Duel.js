@@ -33,7 +33,8 @@ export default function Duel({ duel, onAnswer }) {
   }, [onAnswer, question, open]);
 
   const closing = over
-    ? outcome === 'win' ? 'Right. The pot is yours.' : outcome === 'lose' ? `${opponent.name} got it first.` : 'Time. Nobody got it.'
+    ? (outcome === 'win' ? 'Right. The pot is yours.' : outcome === 'lose' ? `${opponent.name} got it first.` : 'Time. Nobody got it.')
+      + (duel.settling ? ' Paying out on Solana…' : '')
     : '';
 
   return (

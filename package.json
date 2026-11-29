@@ -9,19 +9,21 @@
     "preview": "node scripts/preview.mjs",
     "server": "node server/index.mjs",
     "test": "node --test",
-    "test:e2e": "node scripts/e2e.mjs"
+    "test:e2e": "node scripts/e2e.mjs",
+    "chain:setup": "node scripts/chain-setup.mjs"
   },
   "dependencies": {
     "@fontsource/jersey-10": "^5.3.0",
     "@fontsource/jersey-20": "^5.3.0",
+    "@solana/kit": "^8.6.0",
+    "@wallet-standard/app": "^1.1.1",
     "next": "^16.4.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
-    "socket.io-client": "^4.8.4"
-  },
-  "devDependencies": {
+    "socket.io-client": "^4.8.4",
     "socket.io": "^4.8.4"
   },
+  "devDependencies": {},
   "engines": {
     "node": ">=20.9"
   },

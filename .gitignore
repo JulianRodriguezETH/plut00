@@ -6,3 +6,8 @@ next-env.d.ts
 .env
 .env.*
 .DS_Store
+chain/target/
+chain/keys/
+*.keypair.json
+*-keypair.json
+llaves/

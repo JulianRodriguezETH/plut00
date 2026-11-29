@@ -33,6 +33,9 @@ jobs:
       - run: npm run build
         env:
           NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          # the referee and the Solana RPC; override with repository variables if they move
+          NEXT_PUBLIC_MATCH_SERVER: ${{ vars.MATCH_SERVER || 'https://plut00-referee.onrender.com' }}
+          NEXT_PUBLIC_SOLANA_RPC: ${{ vars.SOLANA_RPC || 'https://api.devnet.solana.com' }}
       - uses: actions/upload-pages-artifact@v3
         with:
           path: out

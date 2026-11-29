@@ -2,11 +2,12 @@ import { useEffect, useRef } from 'react';
 import Rolling from '@/components/Rolling';
 import { formatSol, settle } from '@/lib/rules.mjs';
 import { asset } from '@/lib/base.mjs';
+import { explorer } from '@/lib/chain-match.mjs';
 
 const TITLE = { win: 'You win', lose: 'You lose', draw: 'Nobody got it' };
 
 export default function Result({ result, duel, canReplay, onReplay, onHome }) {
-  const { outcome, stake, answer } = result;
+  const { outcome, stake, answer, signature } = result;
   const { net } = settle(stake);
   const change = outcome === 'win' ? net : outcome === 'lose' ? -stake : 0;
   const rival = duel?.opponent?.name || 'Your rival';
@@ -34,7 +35,7 @@ export default function Result({ result, duel, canReplay, onReplay, onHome }) {
             : <video className="skull" src={asset(`/media/skull-${outcome}.mp4`)} autoPlay muted loop playsInline width="480" height="480" aria-hidden="true" />}
           <h2 data-testid="outcome">{TITLE[outcome]}</h2>
           <p className="change">
-            <Rolling value={change} start={0} ms={700} format={(n) => (outcome === 'draw' ? formatSol(0) : formatSol(n, { sign: true }))} /> SOL
+            <Rolling value={change} start={0} ms={700} format={(n) => (outcome === 'draw' ? formatSol(0) : formatSol(n, { sign: true }))} /> devnet SOL
           </p>
         </div>
       </div>
@@ -45,6 +46,9 @@ export default function Result({ result, duel, canReplay, onReplay, onHome }) {
           {outcome === 'draw' && 'Time ran out. Both stakes went back.'}
           {right && <> The answer was <q>{right}</q>.</>}
         </p>
+        {(signature
+          ? <a className="chainlink" href={explorer(signature)} target="_blank" rel="noopener noreferrer">See the payout on Solana Explorer</a>
+          : <p className="notice">The payout is still on its way. If it does not arrive, the referee pays it within a minute.</p>)}
         <div className="row">
           <button ref={again} className="primary" onClick={onReplay} disabled={!canReplay}>Duel again</button>
           <button className="ghost" onClick={onHome}>Home</button>

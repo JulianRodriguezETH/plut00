@@ -1,0 +1,22 @@
+# The Plut00 referee on Render (free plan). The referee's secret key is the only setting entered by hand,
+# in the Render dashboard; it never goes in the repository.
+services:
+  - type: web
+    name: plut00-referee
+    runtime: node
+    plan: free
+    buildCommand: npm ci --omit=dev
+    startCommand: node server/index.mjs
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: SOLANA_RPC
+        value: https://api.devnet.solana.com
+      - key: ALLOWED_ORIGIN
+        value: https://plut00.aeisone.com,https://julianrodriguezeth.github.io
+      - key: TRUST_PROXY
+        value: "1"
+      - key: REFEREE_SECRET_KEY
+        sync: false

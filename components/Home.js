@@ -1,10 +1,11 @@
 import { useEffect, useRef } from 'react';
 import { STAKES, formatSol } from '@/lib/rules.mjs';
 import { asset } from '@/lib/base.mjs';
+import { short as shortAddress } from '@/lib/wallet.mjs';
 
-export default function Home({ purse, stake, onStake, mode, onMode, live, notice, sound, onSound, onHowTo, onFind, onRefill, onName }) {
-  const broke = purse.balance < STAKES[0];
-  const short = purse.balance < stake;
+// `funds`: what can be staked, in thousandths of a SOL (the wallet's devnet SOL less the network fees).
+export default function Home({ funds, stake, onStake, account, wallets, onConnect, onDisconnect, notice, sound, onSound, onHowTo, onFind }) {
+  const short = !account || funds < stake;
   const art = useRef(null);
 
   useEffect(() => {
@@ -46,34 +47,34 @@ export default function Home({ purse, stake, onStake, mode, onMode, live, notice
       <div className="under">
         <h1 className="line">One question. The first right answer takes the pot.</h1>
 
-        {live && (
-          <div className="row">
-            <div className="choice" role="radiogroup" aria-label="Rival">
-              {[['practice', 'Practice bot'], ['live', 'Another player']].map(([value, label]) => (
-                <button key={value} role="radio" aria-checked={mode === value} className="chip" onClick={() => onMode(value)}>{label}</button>
-              ))}
+        {account ? (
+          <>
+            <div className="row">
+              <div className="choice" role="radiogroup" aria-label="Stake, in devnet SOL, for each player">
+                {STAKES.map((value) => (
+                  <button key={value} role="radio" aria-checked={stake === value} className="chip" disabled={funds < value} onClick={() => onStake(value)}>
+                    {formatSol(value)}
+                  </button>
+                ))}
+              </div>
+              <button className="primary" onClick={onFind} disabled={short}>Find a duel</button>
             </div>
-            {mode === 'live' && (
-              <label className="name">
-                Your name
-                <input value={purse.name} maxLength={16} placeholder="Shade" onChange={(e) => onName(e.target.value)} />
-              </label>
-            )}
+            <p className="wallet muted">
+              {account.icon && <img src={account.icon} alt="" width="16" height="16" />}{shortAddress(account.address)}
+              <button className="textbutton" onClick={onDisconnect}>Disconnect</button>
+            </p>
+          </>
+        ) : (
+          <div className="row">
+            {wallets.length
+              ? wallets.map((w) => (
+                <button key={w.name} className="primary" onClick={() => onConnect(w)}>
+                  {w.icon && <img className="walleticon" src={w.icon} alt="" width="24" height="24" />}Connect {w.name}
+                </button>
+              ))
+              : <p className="muted">Install Phantom or Solflare, set it to devnet, and reload to play.</p>}
           </div>
         )}
-
-        <div className="row">
-          <div className="choice" role="radiogroup" aria-label="Stake, in SOL, for each player">
-            {STAKES.map((value) => (
-              <button key={value} role="radio" aria-checked={stake === value} className="chip" disabled={purse.balance < value} onClick={() => onStake(value)}>
-                {formatSol(value)}
-              </button>
-            ))}
-          </div>
-          {broke
-            ? <button className="primary" onClick={onRefill}>Refill to 1.000</button>
-            : <button className="primary" onClick={onFind} disabled={short}>Find a duel</button>}
-        </div>
 
         {notice && <p className="notice" role="status">{notice}</p>}
 
