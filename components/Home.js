@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { STAKES, formatSol } from '@/lib/rules.mjs';
 import { asset } from '@/lib/base.mjs';
 import { short as shortAddress } from '@/lib/wallet.mjs';
@@ -9,6 +9,15 @@ export default function Home({ funds, stake, onStake, account, wallets, onConnec
   waiting = {}, lower, onLower }) {
   const short = !account || funds < stake;
   const art = useRef(null);
+
+  // a phone has no wallet extensions: the page has to be opened inside the wallet app's own browser
+  const [phone, setPhone] = useState(false);
+  const [here, setHere] = useState('');
+  useEffect(() => {
+    setPhone(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (matchMedia('(pointer: coarse)').matches && window.innerWidth < 900));
+    setHere(window.location.href);
+  }, []);
+  const inApp = (base) => `${base}${encodeURIComponent(here)}?ref=${encodeURIComponent(here ? new URL(here).origin : '')}`;
 
   useEffect(() => {
     const onKey = (e) => { if (e.key === 'Enter' && !e.repeat && !short && e.target.tagName !== 'INPUT' && e.target.tagName !== 'BUTTON') onFind(); };
@@ -83,7 +92,19 @@ export default function Home({ funds, stake, onStake, account, wallets, onConnec
                   {w.icon && <img className="walleticon" src={w.icon} alt="" width="24" height="24" />}Connect {w.name}
                 </button>
               ))
-              : <p className="muted">Install Phantom or Solflare, set it to devnet, and reload to play.</p>}
+              : phone
+                ? (
+                  <>
+                    <a className="primary" href={inApp('https://phantom.com/ul/browse/')}>Open in Phantom</a>
+                    <a className="ghost" href={inApp('https://solflare.com/ul/v1/browse/')}>Open in Solflare</a>
+                    <p className="muted full">To play, open Plut00 inside your wallet app, set to devnet. No wallet yet?{' '}
+                      <a className="textlink" href="https://phantom.com/download" target="_blank" rel="noopener noreferrer">Get Phantom</a>.</p>
+                  </>
+                )
+                : (
+                  <p className="muted">To play you need a Solana wallet set to devnet.{' '}
+                    <a className="textlink" href="https://phantom.com/download" target="_blank" rel="noopener noreferrer">Get Phantom</a>, then reload this page.</p>
+                )}
           </div>
         )}
 

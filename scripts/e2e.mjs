@@ -100,12 +100,14 @@ try {
     const page = await ctx.newPage();
     watch(page, problems);
     await page.goto(SITE, { waitUntil: 'networkidle' });
-    assert.match(await page.locator('.home').innerText(), /Install Phantom or Solflare/);
+    assert.match(await page.locator('.home').innerText(), /Open in Phantom/);
+    const link = await page.getByRole('link', { name: 'Open in Phantom' }).getAttribute('href');
+    assert.ok(link.startsWith('https://phantom.com/ul/browse/' + encodeURIComponent(SITE)), 'the button opens this page inside Phantom');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'no sideways scroll');
     const outside = await page.evaluate((allowed) => performance.getEntriesByType('resource').map((r) => new URL(r.name).origin).filter((o) => !allowed.includes(o)), [SITE, new URL(RPC).origin, `http://localhost:${MATCH_PORT}`]);
     assert.deepEqual(outside, [], 'nothing is fetched from anywhere else');
     await ctx.close();
-    ok('a phone with no wallet is told what to install; nothing loads from outside');
+    ok('a phone with no wallet can open the page in its wallet app; nothing loads from outside');
   }
 
   const ana = await playerPage(browser, problems);

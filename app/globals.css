@@ -136,6 +136,9 @@ a.primary { display: inline-grid; place-items: center; color: inherit; text-deco
 .chainlink:hover { color: var(--wash); }
 .textbutton { color: var(--ash); text-decoration: underline; text-underline-offset: 3px; margin-left: 8px; }
 .textbutton:hover { color: var(--bone); }
+.textlink { color: var(--bone); text-decoration: underline; text-underline-offset: 3px; }
+.row .full { flex-basis: 100%; text-align: center; margin: 4px 0 0; }
+a.ghost { display: inline-grid; place-items: center; text-decoration: none; }
 
 /* ---------- home: the drawing, too big for its frame ---------- */
 
