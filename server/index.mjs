@@ -241,7 +241,7 @@ export async function startServer({
       clearTimeout(me.timer);
       me.phase = 'playing';
       me.match = duel;
-      me.socket.emit('found', { opponent: { name: rival.name, bot: false }, pot: Number(pot / LAMPORTS_PER_THOUSANDTH), introMs, duel: duel.address });
+      me.socket.emit('found', { opponent: { name: rival.name }, pot: Number(pot / LAMPORTS_PER_THOUSANDTH), introMs, duel: duel.address });
     }
     hosts.delete(a);
     lobbyChanged();

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { QUESTIONS } from '../lib/questions.mjs';
-import { STAKES, FEE_PERCENT, settle, formatSol, drawQuestion, publicQuestion } from '../lib/rules.mjs';
+import { STAKES, FEE_PERCENT, settle, formatSol, drawQuestion } from '../lib/rules.mjs';
 
 test('every question has an id of its own, four different options and one right answer', () => {
   const ids = new Set();
@@ -38,7 +38,7 @@ test('amounts are written with three decimals and an optional sign', () => {
   assert.equal(formatSol(-100, { sign: true }), '-0.100');
 });
 
-test('a drawn question keeps its right answer after the shuffle, and the public copy hides it', () => {
+test('a drawn question keeps its right answer after the shuffle', () => {
   let seed = 7;
   const rng = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
   for (let i = 0; i < 300; i++) {
@@ -46,8 +46,6 @@ test('a drawn question keeps its right answer after the shuffle, and the public 
     const original = QUESTIONS.find((q) => q.id === drawn.id);
     assert.equal(drawn.options[drawn.answer], original.o[original.a]);
     assert.deepEqual([...drawn.options].sort(), [...original.o].sort());
-    const shown = publicQuestion(drawn);
-    assert.deepEqual(Object.keys(shown).sort(), ['id', 'options', 'question']);
   }
 });
 

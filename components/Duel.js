@@ -46,7 +46,7 @@ export default function Duel({ duel, onAnswer }) {
         <span className="pot" title={`The first right answer takes ${formatSol(payout)}`}>Pot <b>{formatSol(pot)}</b></span>
         <i className="rule" aria-hidden="true" />
         <span className={`side rival${rivalLocked && !over ? ' locked' : ''}`}>
-          {opponent.name}<i className="tag">{rivalLocked && !over ? 'locked' : opponent.bot ? 'bot' : ''}</i>
+          {opponent.name}<i className="tag">{rivalLocked && !over ? 'locked' : ''}</i>
           {rivalLocked && !over && <span key={rivalLockedUntil} className="burn" aria-hidden="true" />}
         </span>
       </div>
