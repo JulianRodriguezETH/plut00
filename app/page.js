@@ -141,7 +141,7 @@ export default function Page() {
     let settled = false;
     const back = (message) => { setNotice(message); setScreen('home'); setDuel(null); leave(); refreshBalance(); };
 
-    const finish = (outcome) => ({ answer, signature } = {}) => {
+    const finish = (outcome) => ({ answer, signature, sealed } = {}) => {
       if (settled) return;                                       // a result is applied once, whatever arrives after it
       settled = true;
       clearTimeout(silence.current);
@@ -149,10 +149,10 @@ export default function Page() {
       if (outcome !== 'draw' && !duelNow.current?.settling) play(outcome);
       leave();
       refreshBalance();
-      reveal.current = setTimeout(() => { setResult({ outcome, stake: bet, answer, signature }); setScreen('result'); }, 600);
+      reveal.current = setTimeout(() => { setResult({ outcome, stake: bet, answer, signature, sealed }); setScreen('result'); }, 600);
     };
 
-    m.on('status', (s) => setStatus(s));
+    m.on('status', (s) => { setStatus(s); if (s.step === 'deposited') refreshBalance(); });
     m.on('found', ({ opponent, pot, introMs }) => {
       setDuel({ opponent, pot, payout: settle(bet).payout, introMs, phase: 'versus', question: null, left: 0, total: 0,
                 missed: [], lockedUntil: 0, lockMs: 0, rivalLockedUntil: 0, note: '' });

@@ -7,7 +7,7 @@ import { explorer } from '@/lib/chain-match.mjs';
 const TITLE = { win: 'You win', lose: 'You lose', draw: 'Nobody got it' };
 
 export default function Result({ result, duel, canReplay, onReplay, onHome }) {
-  const { outcome, stake, answer, signature } = result;
+  const { outcome, stake, answer, signature, sealed } = result;
   const { net } = settle(stake);
   const change = outcome === 'win' ? net : outcome === 'lose' ? -stake : 0;
   const rival = duel?.opponent?.name || 'Your rival';
@@ -44,8 +44,9 @@ export default function Result({ result, duel, canReplay, onReplay, onHome }) {
           {outcome === 'win' && (duel?.question ? `You answered before ${rival}.` : `${rival} left the duel.`)}
           {outcome === 'lose' && `${rival} got there first.`}
           {outcome === 'draw' && 'Time ran out. Both stakes went back.'}
-          {right && <> The answer was <q>{right}</q>.</>}
+          {right && <> The answer was <q>{right}</q>{sealed === true && <span data-testid="sealed">, sealed on chain before the question</span>}.</>}
         </p>
+        {sealed === false && <p className="notice" data-testid="sealed">The referee&rsquo;s answer does not match what it sealed on chain.</p>}
         {(signature
           ? <a className="chainlink" href={explorer(signature)} target="_blank" rel="noopener noreferrer">See the payout on Solana Explorer</a>
           : <p className="notice">The payout is still on its way. If it does not arrive, the referee pays it within a minute.</p>)}

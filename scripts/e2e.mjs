@@ -122,6 +122,7 @@ try {
   await Promise.all([ana, beto].map((p) => p.page.waitForSelector('.result', { timeout: 40000 })));
   assert.equal(await outcome(beto.page), 'You win');
   assert.equal(await outcome(ana.page), 'You lose');
+  for (const p of [ana.page, beto.page]) assert.match(await p.getByTestId('sealed').innerText(), /sealed on chain before the question/);
   assert.ok(await beto.page.locator('.chainlink').count(), 'the winner sees the payout transaction');
   const gained = (await balanceOf(beto.kp)) - before;
   assert.ok(gained > E.LAMPORTS_PER_SOL * 8n / 100n, `the winner gained about 0.09 SOL net (got ${gained})`);

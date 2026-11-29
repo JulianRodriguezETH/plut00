@@ -5,11 +5,15 @@
 //! winner the pot minus the fee, or gives each stake back. If the referee never answers, anyone can return
 //! both stakes once the duel has run past its time limit.
 //!
-//!   create_duel   player A puts up the stake; the duel is open
-//!   cancel        player A (or the referee) closes an open duel; A gets everything back
-//!   join_duel     player B puts up the same stake, with the referee's signature; the duel is locked
-//!   settle        the referee names the winner (or a tie); the duel pays out and closes
+//!   create_duel   player A puts up the stake; the duel is open and keeps the fee in force at that moment
+//!   cancel        player A (or the referee) closes an open duel; A gets it back (less the referee's network
+//!                 fee, when the referee has to clean up after A)
+//!   join_duel     player B puts up the same stake, with the referee's signature and its sealed answer;
+//!                 the duel is locked
+//!   settle        the referee names the winner (or a tie); a winner needs the sealed answer revealed
 //!   expire        anyone, after the time limit: both stakes go back
+//!
+//! The referee can never play: neither player may be the referee's own key.
 
 use anchor_lang::prelude::*;
 use anchor_lang::system_program::{transfer, Transfer};
@@ -19,6 +23,10 @@ declare_id!("6YCgVFbXRxxjyCpszV2hpKPcKkPMM5DQx1n6A62eTjXX");
 pub const MAX_FEE_BPS: u16 = 1_000; // the fee can never be set above 10%
 pub const MIN_TIMEOUT_SECS: i64 = 60;
 pub const MAX_TIMEOUT_SECS: i64 = 86_400;
+/// What the referee is paid back from an open duel it has to close for player A: one signature's network fee.
+pub const CLEANUP_LAMPORTS: u64 = 5_000;
+/// The longest answer the referee may reveal at settle time (salt, answer and question).
+pub const MAX_REVEAL_LEN: usize = 512;
 
 #[program]
 pub mod plut00_escrow {
@@ -45,6 +53,7 @@ pub mod plut00_escrow {
         let config = &ctx.accounts.config;
         require!(!config.paused, EscrowError::Paused);
         require!(stake >= config.min_stake && stake <= config.max_stake, EscrowError::StakeOutOfRange);
+        require_keys_neq!(ctx.accounts.player_a.key(), config.referee, EscrowError::RefereeCannotPlay);
 
         let duel = &mut ctx.accounts.duel;
         duel.player_a = ctx.accounts.player_a.key();
@@ -55,6 +64,8 @@ pub mod plut00_escrow {
         duel.opened_at = Clock::get()?.unix_timestamp;
         duel.locked_at = 0;
         duel.bump = ctx.bumps.duel;
+        duel.fee_bps = config.fee_bps; // a later change of the fee only applies to new duels
+        duel.answer_seal = [0u8; 32];
 
         transfer(
             CpiContext::new(
@@ -67,22 +78,30 @@ pub mod plut00_escrow {
         Ok(())
     }
 
-    /// Player A, or the referee, closes a duel nobody joined. All of its lamports go back to player A.
+    /// Player A, or the referee, closes a duel nobody joined. Its lamports go back to player A. When the referee
+    /// does it, it first takes back the network fee it paid to do so, so leaving duels open costs whoever opened
+    /// them and not the referee.
     pub fn cancel(ctx: Context<Cancel>) -> Result<()> {
         let who = ctx.accounts.signer.key();
-        require!(
-            who == ctx.accounts.duel.player_a || who == ctx.accounts.config.referee,
-            EscrowError::NotAllowed
-        );
+        let by_a = who == ctx.accounts.duel.player_a;
+        require!(by_a || who == ctx.accounts.config.referee, EscrowError::NotAllowed);
+        if !by_a {
+            move_lamports(&ctx.accounts.duel.to_account_info(), &ctx.accounts.signer.to_account_info(), CLEANUP_LAMPORTS)?;
+        }
         emit!(DuelClosed { duel: ctx.accounts.duel.key(), outcome: Outcome::Cancelled });
         Ok(())
     }
 
-    pub fn join_duel(ctx: Context<JoinDuel>) -> Result<()> {
+    /// `answer_seal` is sha256(duel address, reveal): the referee fixes the question and its right answer
+    /// before anyone sees them, and must show them at settle time to name a winner.
+    pub fn join_duel(ctx: Context<JoinDuel>, answer_seal: [u8; 32]) -> Result<()> {
         require!(!ctx.accounts.config.paused, EscrowError::Paused);
+        require_keys_neq!(ctx.accounts.player_b.key(), ctx.accounts.config.referee, EscrowError::RefereeCannotPlay);
         let duel = &mut ctx.accounts.duel;
         require!(duel.state == DuelState::Open, EscrowError::WrongState);
         require_keys_neq!(ctx.accounts.player_b.key(), duel.player_a, EscrowError::SamePlayer);
+        require!(answer_seal != [0u8; 32], EscrowError::BadSeal);
+        duel.answer_seal = answer_seal;
 
         let stake = duel.stake;
         duel.player_b = ctx.accounts.player_b.key();
@@ -101,16 +120,25 @@ pub mod plut00_escrow {
     }
 
     /// The referee names the result. `winner`: 0 = player A, 1 = player B, 2 = nobody (both stakes go back).
-    pub fn settle(ctx: Context<Settle>, winner: u8) -> Result<()> {
+    /// Naming a winner needs `reveal`, the bytes sealed at join time; a tie needs nothing, since it takes
+    /// nothing from anyone.
+    pub fn settle(ctx: Context<Settle>, winner: u8, reveal: Vec<u8>) -> Result<()> {
         let duel = &ctx.accounts.duel;
         require!(duel.state == DuelState::Locked, EscrowError::WrongState);
         let stake = duel.stake;
+        let fee_bps = duel.fee_bps;
+        if winner == 0 || winner == 1 {
+            require!(reveal.len() <= MAX_REVEAL_LEN, EscrowError::BadSeal);
+            let duel_key = duel.key();
+            let seal = solana_sha256_hasher::hashv(&[duel_key.as_ref(), &reveal]).to_bytes();
+            require!(seal == duel.answer_seal, EscrowError::BadSeal);
+        }
         let duel_info = ctx.accounts.duel.to_account_info();
 
         match winner {
             0 | 1 => {
                 let pot = stake.checked_mul(2).ok_or(EscrowError::Overflow)?;
-                let fee = fee_of(pot, ctx.accounts.config.fee_bps)?;
+                let fee = fee_of(pot, fee_bps)?;
                 let payout = pot.checked_sub(fee).ok_or(EscrowError::Overflow)?;
                 let to = if winner == 0 { ctx.accounts.player_a.to_account_info() } else { ctx.accounts.player_b.to_account_info() };
                 move_lamports(&duel_info, &to, payout)?;
@@ -142,6 +170,8 @@ pub mod plut00_escrow {
             }
             DuelState::Open => {
                 require!(now > duel.opened_at.saturating_add(timeout), EscrowError::NotExpired);
+                // whoever cleans up an abandoned duel gets their network fee back from it
+                move_lamports(&ctx.accounts.duel.to_account_info(), &ctx.accounts.caller.to_account_info(), CLEANUP_LAMPORTS)?;
             }
         }
         emit!(DuelClosed { duel: ctx.accounts.duel.key(), outcome: Outcome::Expired });
@@ -239,6 +269,10 @@ pub struct Duel {
     pub opened_at: i64,
     pub locked_at: i64,
     pub bump: u8,
+    /// The fee in force when the duel was opened; it is the one charged.
+    pub fee_bps: u16,
+    /// sha256(duel address, reveal), set by the referee at join time.
+    pub answer_seal: [u8; 32],
 }
 
 #[derive(Accounts)]
@@ -281,6 +315,8 @@ pub struct CreateDuel<'info> {
 
 #[derive(Accounts)]
 pub struct Cancel<'info> {
+    /// player A or the referee (it may be player A itself, hence dup)
+    #[account(mut, dup)]
     pub signer: Signer<'info>,
     /// CHECK: receives the duel's lamports; must be the duel's player A
     #[account(mut, address = duel.player_a @ EscrowError::WrongPlayer)]
@@ -337,6 +373,8 @@ pub struct Settle<'info> {
 
 #[derive(Accounts)]
 pub struct Expire<'info> {
+    /// anyone, a player included (hence dup)
+    #[account(mut, dup)]
     pub caller: Signer<'info>,
     #[account(seeds = [b"config"], bump = config.bump)]
     pub config: Account<'info, Config>,
@@ -413,4 +451,8 @@ pub enum EscrowError {
     NotExpired,
     #[msg("Arithmetic overflow")]
     Overflow,
+    #[msg("The referee cannot play")]
+    RefereeCannotPlay,
+    #[msg("The revealed answer does not match the one sealed when the duel was joined")]
+    BadSeal,
 }

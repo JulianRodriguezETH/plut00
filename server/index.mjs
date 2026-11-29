@@ -7,11 +7,13 @@
 //   created                      -> waiting                            once the deposit is seen on chain
 //   join ... (second player)     -> sign-join {transaction}            the join transaction, already signed by the referee
 //   joined                       -> found / question / countdown ...   once both deposits are seen on chain
-//   answer <index>               -> wrong / rival-wrong / win / lose / draw {signature}
+//   answer <index>               -> wrong / rival-wrong / win / lose / draw {signature, reveal}
 //   cancel                       -> refunded {signature}
 //
 // Nothing a browser says is taken on trust: every deposit is read back from the chain before it counts, the right
 // answer never leaves the server until the duel is over, and the clock and the lock are kept here.
+// The question and its right answer are drawn before player B joins and sealed into the duel on chain (see
+// makeReveal in lib/escrow.mjs): to pay a winner, the server has to show them, and the program checks.
 // Every minute the server also looks for duels left behind (a tab closed mid-deposit, a restart) and returns
 // their stakes. If the server disappears for good, anyone can call the program's `expire` to get stakes back.
 //
@@ -26,9 +28,10 @@ import { Server } from 'socket.io';
 import { address, createKeyPairSignerFromBytes, createSolanaRpc, getBase64EncodedWireTransaction, getTransactionEncoder, partiallySignTransaction, signTransaction } from '@solana/kit';
 import { drawQuestion, publicQuestion, STAKES, ROUND_SECONDS, LOCK_MS, INTRO_MS } from '../lib/rules.mjs';
 import * as E from '../lib/escrow.mjs';
+import pkg from '../package.json' with { type: 'json' };
 
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
-const DUEL_SIZE = 106n;                                  // bytes of a Duel account (8 + Duel::INIT_SPACE)
+const DUEL_SIZE = BigInt(E.DUEL_SIZE);
 const LAMPORTS_PER_THOUSANDTH = 1_000_000n;              // stakes travel as thousandths of a SOL, like the play money
 
 const asWallet = (w) => { try { return typeof w === 'string' && w.length <= 44 ? address(w) : null; } catch { return null; } };
@@ -66,7 +69,7 @@ export async function startServer({
   const http = createServer((req, res) => {
     const health = req.method === 'GET' && req.url === '/health';
     res.writeHead(health ? 200 : 404, { 'content-type': 'text/plain; charset=utf-8', 'x-content-type-options': 'nosniff', 'cache-control': 'no-store' });
-    res.end(health ? 'ok\n' : 'Plut00 referee\n');
+    res.end(health ? `ok ${pkg.version}\n` : 'Plut00 referee\n');
   });
   const io = new Server(http, {
     transports: ['websocket'], allowUpgrades: false, serveClient: false, maxHttpBufferSize: 1024,
@@ -84,7 +87,7 @@ export async function startServer({
   const hosts = new Map();               // stake -> the ticket whose duel others join ('creating' or 'waiting')
   const lines = new Map();               // stake -> tickets waiting for that host
   const busy = new Set();                // duel addresses this server is handling right now
-  const owed = new Map();                // duel address -> winner (0, 1, 2) whose payout has not gone through yet
+  const owed = new Map();                // duel address -> { verdict (0, 1, 2), reveal } whose payout has not gone through yet
   const perAddress = new Map();
 
   const line = (stake) => lines.get(stake) || (lines.set(stake, []), lines.get(stake));
@@ -144,7 +147,11 @@ export async function startServer({
     joiner.duel = h.duel;
     h.joiner = joiner;
     try {
-      const tx = await E.buildTransaction(rpc, { feePayer: joiner.wallet, instructions: [await E.joinDuelIx({ playerB: joiner.wallet, referee, duel: h.duel, programId })] });
+      // the question is chosen now and sealed into the duel by the join itself
+      h.question = drawQuestion();
+      h.reveal = E.makeReveal(h.question);
+      h.seal = await E.sealOf(h.duel, h.reveal);
+      const tx = await E.buildTransaction(rpc, { feePayer: joiner.wallet, instructions: [await E.joinDuelIx({ playerB: joiner.wallet, referee, duel: h.duel, seal: h.seal, programId })] });
       const half = await partiallySignTransaction([referee.keyPair], tx);
       joiner.socket.emit('sign-join', { transaction: toBase64(getTransactionEncoder().encode(half)), duel: h.duel });
       joiner.timer = setTimeout(() => {
@@ -163,11 +170,11 @@ export async function startServer({
 
   // ---------- the duel itself ----------
 
-  function startDuel(a, b) {
-    const question = drawQuestion();
+  function startDuel(a, b, onChain) {
+    const { question, reveal } = a;
     const stake = BigInt(a.stake) * LAMPORTS_PER_THOUSANDTH;
-    const { pot, payout } = E.payoutOf(stake, config.feeBps);
-    const duel = { a, b, address: a.duel, question, payout, over: false, open: false, left: roundSeconds };
+    const { pot, payout } = E.payoutOf(stake, onChain.feeBps);                // the fee the duel was opened with
+    const duel = { a, b, address: a.duel, question, reveal, payout, over: false, open: false, left: roundSeconds };
     busy.add(duel.address);
     for (const [me, rival] of [[a, b], [b, a]]) {
       clearTimeout(me.timer);
@@ -196,23 +203,24 @@ export async function startServer({
     clearTimeout(duel.intro);
     clearInterval(duel.timer);
     const verdict = winner === duel.a ? E.WINNER.A : winner === duel.b ? E.WINNER.B : E.WINNER.NONE;
-    owed.set(duel.address, verdict);
+    owed.set(duel.address, { verdict, reveal: duel.reveal });
     const answer = duel.question.answer;
     for (const p of [duel.a, duel.b]) {
       p.socket.emit('settling', { answer, outcome: verdict === E.WINNER.NONE ? 'draw' : p === winner ? 'win' : 'lose' });
     }
     let signature = null;
     for (let attempt = 0; attempt < 3 && !signature; attempt++) {
-      signature = await send(await E.settleIx({ referee, duel: duel.address, playerA: duel.a.wallet, playerB: duel.b.wallet, treasury: config.treasury, winner: verdict, programId }))
+      signature = await send(await E.settleIx({ referee, duel: duel.address, playerA: duel.a.wallet, playerB: duel.b.wallet, treasury: config.treasury, winner: verdict, reveal: duel.reveal, programId }))
         .catch((error) => { log('settle failed', duel.address, error.message); return null; });
     }
     if (signature) owed.delete(duel.address);              // otherwise the sweep keeps trying with the same verdict
     busy.delete(duel.address);
+    const reveal = toBase64(duel.reveal);                   // each player can check it against the seal on chain
     for (const p of [duel.a, duel.b]) {
       drop(p);
-      if (verdict === E.WINNER.NONE) p.socket.emit('draw', { answer, signature });
-      else if (p === winner) p.socket.emit('win', { payout: Number(duel.payout / LAMPORTS_PER_THOUSANDTH), answer, signature });
-      else p.socket.emit('lose', { answer, signature });
+      if (verdict === E.WINNER.NONE) p.socket.emit('draw', { answer, signature, reveal });
+      else if (p === winner) p.socket.emit('win', { payout: Number(duel.payout / LAMPORTS_PER_THOUSANDTH), answer, signature, reveal });
+      else p.socket.emit('lose', { answer, signature, reveal });
     }
   }
 
@@ -224,6 +232,7 @@ export async function startServer({
       const wallet = asWallet(payload.wallet);
       const stake = payload.stake;
       if (!wallet || !STAKES.includes(stake)) return socket.emit('failed', { reason: 'That is not a valid wallet or stake.' });
+      if (wallet === referee.address) return socket.emit('failed', { reason: 'The referee cannot play.' });
       const lamports = BigInt(stake) * LAMPORTS_PER_THOUSANDTH;
       if (lamports < config.minStake || lamports > config.maxStake) return socket.emit('failed', { reason: 'That stake is not allowed right now.' });
       if (config.paused) return socket.emit('failed', { reason: 'Duels are paused.' });
@@ -261,10 +270,11 @@ export async function startServer({
       const h = hosts.get(t.stake);
       const d = await seen(t.duel, (x) => x.state === 'locked' && x.playerB === t.wallet);
       t.verifying = false;
-      if (!d || !h || h.joiner !== t || tickets.get(h.wallet) !== h) {
+      const sealed = d && h?.seal && d.answerSeal.every((x, i) => x === h.seal[i]);
+      if (!d || !sealed || !h || h.joiner !== t || tickets.get(h.wallet) !== h) {
         if (d) {
-          // both stakes are in but the host is gone: no duel was played, so both go back
-          owed.set(t.duel, E.WINNER.NONE);
+          // both stakes are in but the duel cannot be played as sealed (the host is gone): both go back
+          owed.set(t.duel, { verdict: E.WINNER.NONE });
           sweep();
         }
         socket.emit('failed', { reason: d ? 'Your rival left before the duel began. Both stakes are being returned.' : 'Your join was not found on chain.' });
@@ -273,7 +283,7 @@ export async function startServer({
         if (!d) offer(t.stake);
         return;
       }
-      startDuel(h, t);
+      startDuel(h, t, d);
     },
 
     cancel(socket) {
@@ -312,7 +322,7 @@ export async function startServer({
       const d = await E.fetchDuel(rpc, duel, programId).catch(() => null);
       h.joiner = null;
       if (d && d.state === 'locked') {
-        owed.set(duel, E.WINNER.NONE);
+        owed.set(duel, { verdict: E.WINNER.NONE });
         h.socket.emit('failed', { reason: 'Your rival left before the duel began. Both stakes are being returned.' });
         drop(h);
         sweep();
@@ -348,11 +358,12 @@ export async function startServer({
         try { d = E.decodeDuel(Uint8Array.from(Buffer.from(account.data[0], 'base64'))); } catch { continue; }
         try {
           if (d.state === 'locked') {
-            const verdict = owed.has(pubkey) ? owed.get(pubkey) : (tracked.has(pubkey) ? null : E.WINNER.NONE);
-            if (verdict === null) continue;
-            await send(await E.settleIx({ referee, duel: pubkey, playerA: d.playerA, playerB: d.playerB, treasury: config.treasury, winner: verdict, programId }));
+            // a duel left locked with no verdict here (a restart) is a tie: both stakes back, no reveal needed
+            const due = owed.get(pubkey) ?? (tracked.has(pubkey) ? null : { verdict: E.WINNER.NONE });
+            if (!due) continue;
+            await send(await E.settleIx({ referee, duel: pubkey, playerA: d.playerA, playerB: d.playerB, treasury: config.treasury, winner: due.verdict, reveal: due.reveal, programId }));
             owed.delete(pubkey);
-            log('sweep settled', pubkey, verdict);
+            log('sweep settled', pubkey, due.verdict);
           } else if (!tracked.has(pubkey) && now - d.openedAt > BigInt(abandonedAfterSecs)) {
             await send(await E.cancelIx({ signer: referee, playerA: d.playerA, duel: pubkey, programId }));
             log('sweep returned', pubkey);

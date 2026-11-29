@@ -18,6 +18,12 @@ with no value.
   <img src="docs/duel.gif" alt="A full duel: connecting a wallet, the deposit, the introduction, the question, the right answer and the payout" width="800">
 </p>
 
+| Connected | Stake in the escrow |
+| --- | --- |
+| ![The home screen with a wallet connected: three stakes and one button](docs/home.jpg) | ![Waiting for a rival, with the stake already in the escrow](docs/queue.jpg) |
+| **The question** | **Paid on chain** |
+| ![A question with four answers, the clock and the pot](docs/duel.jpg) | ![The result, with a link to the payout on Solana Explorer](docs/result.jpg) |
+
 ## How a duel works
 
 ```
@@ -26,22 +32,28 @@ with no value.
       │ ◄──────────── create {duelId} ─────── │                                    │
       │  create_duel: stake → escrow ──────── chain ──► the referee reads it back   │
       │                                       │ ◄────────────────── join {stake}   │
-      │                                       │ ── sign-join {tx, co-signed} ────► │
+      │                                       │ ── sign-join {tx, co-signed,       │
+      │                                       │      the answer sealed in it} ───► │
       │                                       │   join_duel: stake → escrow ◄───── │
       │                                       │   the referee reads it back        │
       │ ◄─────────── found · question · countdown · wrong · rival-wrong ─────────► │
-      │                                       │  settle(winner) ──► chain:          │
+      │                                       │  settle(winner, reveal) ──► chain:  │
       │                                       │  pot − 5% to the winner, 5% to the  │
-      │ ◄──────────── win / lose / draw {signature} ─────────────────────────────► │
+      │ ◄──────── win / lose / draw {signature, reveal} ─────────────────────────► │
 ```
 
 - **A deposit only counts once it is on chain.** The referee reads every stake back from the escrow account before a
   duel starts; a browser that says "I paid" without paying gets nothing.
 - **The referee can only name a result.** It can pay the winner, call a tie (both stakes back) or return an open duel to
-  its player. It cannot send the stakes anywhere else, and the fee is capped at 10% by the program.
-- **Nothing can get stuck.** Leaving while waiting returns the stake. Every minute the referee looks for duels left
-  behind (a closed tab, a restart) and returns them. If the referee were gone for good, anyone can call the program's
-  `expire` after ten minutes and both stakes go back to their players.
+  its player. It cannot send the stakes anywhere else, and it can never be one of the players.
+- **The answer is sealed before the question.** When the second player joins, the referee writes into the duel a
+  sha256 of the question, the order of its options and the right answer. To pay a winner it has to reveal them, and the
+  program checks the reveal against the seal. Each player's page checks it too, and says so on the result screen.
+- **The fee is the one the duel was opened with.** The program caps it at 10%, and a later change only applies to new
+  duels.
+- **Nothing can get stuck.** Leaving while waiting returns the stake, less the 0.000005 SOL network fee of returning it.
+  Every minute the referee looks for duels left behind (a closed tab, a restart) and returns them. If the referee were
+  gone for good, anyone can call the program's `expire` after ten minutes and both stakes go back to their players.
 - **The browser checks what it signs.** Before the wallet is asked to sign the join the referee sends, the page checks
   that it does exactly one thing: this wallet joins this duel of this program, and nothing else.
 
@@ -95,8 +107,11 @@ every push to `main`. `render.yaml` describes the referee for Render.
 
 - **The program** checks every account it is given: the duel by its seeds, each player against the duel, the treasury
   and the referee against the config. Rules can only be set by the program's upgrade authority. A duel can be joined only
-  with the referee's signature, only once, and never by its own creator. Every payout keeps the account rent-exempt
-  until it closes.
+  with the referee's signature, only once, never by its own creator and never by the referee. A winner is paid only
+  against the answer sealed at join time. Every payout keeps the account rent-exempt until it closes.
+- **The referee's key** can, at worst, name the wrong winner of a duel already locked: it cannot play, cannot change
+  the answer it sealed, and cannot move the stakes anywhere but to the two players. Stakes are capped at 1 SOL, and the
+  admin can replace the referee at any time (`chain/README.md`).
 - **The referee** keeps its key in an environment variable and never in the code, trusts no message from a browser,
   keeps the right answer to itself until the duel is over, and limits messages, connections and origins.
 - **The page** runs only its own code: the build writes a Content-Security-Policy that allows the site's files, the
@@ -111,7 +126,7 @@ The program has not had an external audit. Plut00 runs on devnet, where nothing 
 ```sh
 npm test                                       # the rules, the program's byte layouts, the join check, payouts
 PLUT00_TEST_RPC=http://127.0.0.1:8899 PLUT00_TEST_ADMIN=chain/keys/admin.json npm test
-                                               # + 13 on a local validator: the program and the referee with two wallets
+                                               # + 15 on a local validator: the program and the referee with two wallets
 PLUT00_TEST_RPC=… PLUT00_TEST_ADMIN=… npm run test:e2e
                                                # two browsers with test wallets play a duel and get paid on chain
 ```

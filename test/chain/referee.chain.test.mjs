@@ -86,6 +86,8 @@ test('two wallets duel: both stakes go in, the winner is paid on chain, the fee 
   const [win, lose] = await Promise.all([b.next('win'), a.next('lose')]);
   assert.ok(win.signature, 'the payout has a transaction');
   assert.equal(lose.signature, win.signature);
+  assert.equal(win.sealed, true, 'the winner checked the answer against the seal on chain');
+  assert.equal(lose.sealed, true, 'and so did the loser');
   const { fee, payout } = E.payoutOf(SOL / 10n, 500);
   assert.equal(await balance(b.kp), bBefore + payout, 'the winner receives the pot minus 5%');
   assert.equal(await balance(treasury), treasuryBefore + fee);
@@ -125,7 +127,7 @@ test('leaving in the middle of a duel hands the pot to the rival', { skip, timeo
   b.match.close();
   const win = await a.next('win');
   assert.ok(win.signature);
-  const rent = await rpc.getMinimumBalanceForRentExemption(106n).send();
+  const rent = await rpc.getMinimumBalanceForRentExemption(BigInt(E.DUEL_SIZE)).send();
   assert.equal(await balance(a.kp), aBefore + E.payoutOf(SOL / 4n, 500).payout + rent, 'player A also gets the duel account rent back');
   a.match.close();
 });
