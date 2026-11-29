@@ -14,7 +14,7 @@ import Duel from '@/components/Duel';
 import Result from '@/components/Result';
 import HowTo from '@/components/HowTo';
 import Rolling from '@/components/Rolling';
-import { createChainMatch, wakeReferee, SOLANA_RPC, CLUSTER } from '@/lib/chain-match.mjs';
+import { createChainMatch, wakeReferee, watchLobby, SOLANA_RPC, CLUSTER } from '@/lib/chain-match.mjs';
 import { watchWallets, connect, short } from '@/lib/wallet.mjs';
 import { takeDuelLock } from '@/lib/lock.mjs';
 import { formatSol, settle, STAKES, LOCK_MS, INTRO_MS, ROUND_SECONDS } from '@/lib/rules.mjs';
@@ -37,6 +37,8 @@ export default function Page() {
   const [account, setAccount] = useState(null);                 // the connected wallet
   const [lamports, setLamports] = useState(null);               // its devnet balance
   const [status, setStatus] = useState(null);                   // what the wallet is being asked to do
+  const [waiting, setWaiting] = useState({});                   // rivals waiting at each stake
+  const [lower, setLower] = useState(true);                     // also play for less than the stake chosen
   const match = useRef(null);
   const audio = useRef({});
   const soundOn = useRef(true);
@@ -50,8 +52,12 @@ export default function Page() {
 
   useEffect(() => {
     try { if (localStorage.getItem('plut00.sound') === 'off') { setSound(false); soundOn.current = false; } } catch {}
+    try { if (localStorage.getItem('plut00.lower') === 'off') setLower(false); } catch {}
     wakeReferee();                                               // free hosting sleeps when idle
-    return watchWallets(setWallets);
+    let stopLobby = () => {}, gone = false;
+    watchLobby(({ waiting: w }) => setWaiting(w)).then((stop) => { if (gone) stop(); else stopLobby = stop; }).catch(() => {});
+    const stopWallets = watchWallets(setWallets);
+    return () => { gone = true; stopLobby(); stopWallets?.(); };
   }, []);
 
   // the skull clips and the sounds load while the player reads the home screen
@@ -100,6 +106,10 @@ export default function Page() {
       setNotice(/reject|denied|cancel/i.test(String(error?.message)) ? 'You declined in your wallet.' : String(error?.message || 'The wallet did not connect.'));
     }
   };
+  const toggleLower = (on) => {
+    setLower(on);
+    try { localStorage.setItem('plut00.lower', on ? 'on' : 'off'); } catch {}
+  };
   const disconnectWallet = async () => { await account?.disconnect(); setAccount(null); setLamports(null); };
 
   // what can be staked, in thousandths of a SOL: the balance less what the network fees need
@@ -117,6 +127,7 @@ export default function Page() {
     if (match.current || searching.current || !account || funds < stake) return;
     searching.current = true;                                    // a second click or Enter while this one starts does nothing
     const bet = stake;
+    let played = bet;                                            // what the duel is played for: less, if the rival had less
     setNotice('');
     setStatus(null);
 
@@ -149,18 +160,21 @@ export default function Page() {
       if (outcome !== 'draw' && !duelNow.current?.settling) play(outcome);
       leave();
       refreshBalance();
-      reveal.current = setTimeout(() => { setResult({ outcome, stake: bet, answer, signature, sealed }); setScreen('result'); }, 600);
+      reveal.current = setTimeout(() => { setResult({ outcome, stake: played, answer, signature, sealed }); setScreen('result'); }, 600);
     };
 
     m.on('status', (s) => { setStatus(s); if (s.step === 'deposited') refreshBalance(); });
     m.on('found', ({ opponent, pot, introMs }) => {
-      setDuel({ opponent, pot, payout: settle(bet).payout, introMs, phase: 'versus', question: null, left: 0, total: 0,
-                missed: [], sent: [], lockedUntil: 0, lockMs: 0, rivalLockedUntil: 0, note: '' });
+      played = Math.min(bet, Math.round(pot / 2));
+      if (played < bet) refreshBalance();                        // the difference came back (or never left)
+      setDuel({ opponent, pot, payout: settle(played).payout, introMs, phase: 'versus', question: null, left: 0, total: 0,
+                missed: [], sent: [], lockedUntil: 0, lockMs: 0, rivalLockedUntil: 0,
+                note: played < bet ? `Played for ${formatSol(played)}, your rival's stake. The rest stays in your wallet.` : '' });
       setScreen('duel');
       play('found');
       silence.current = setTimeout(lost, SILENCE_MS);
     });
-    m.on('question', ({ question, seconds }) => setDuel((d) => d && { ...d, phase: 'question', question, left: seconds, total: seconds }));
+    m.on('question', ({ question, seconds }) => setDuel((d) => d && { ...d, phase: 'question', question, left: seconds, total: seconds, note: '' }));
     m.on('countdown', (left) => setDuel((d) => d && { ...d, left }));
     m.on('wrong', ({ index }) => setDuel((d) => d && { ...d, missed: [...d.missed, index], sent: d.sent.filter((i) => i !== index), note: 'Wrong. Your answers are locked for a moment.' }));
     m.on('unsent', ({ index, reason }) => setDuel((d) => d && { ...d, sent: d.sent.filter((i) => i !== index), note: reason }));
@@ -180,8 +194,8 @@ export default function Page() {
       back('Lost the connection to the referee. Your stake is safe in the escrow and comes back to your wallet within a few minutes.');
     }
     m.onDrop?.(lost);
-    m.send('join', { stake: bet });
-  }, [funds, stake, account, play, leave, refreshBalance]);
+    m.send('join', { stake: bet, floor: lower ? STAKES[0] : bet });
+  }, [funds, stake, lower, account, play, leave, refreshBalance]);
 
   const cancel = useCallback(() => match.current?.send('cancel'), []);
 
@@ -213,7 +227,7 @@ export default function Page() {
       <main className="stage">
         {screen === 'home' && (
           <Home funds={funds} stake={stake} onStake={setStake} account={account} wallets={wallets}
-                onConnect={connectWallet} onDisconnect={disconnectWallet}
+                onConnect={connectWallet} onDisconnect={disconnectWallet} waiting={waiting} lower={lower} onLower={toggleLower}
                 notice={notice} sound={sound} onSound={toggleSound} onHowTo={() => setHowTo(true)} onFind={findDuel} />
         )}
         {screen === 'queue' && <Queue stake={stake} status={status} onCancel={cancel} />}

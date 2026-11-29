@@ -52,6 +52,10 @@ value.
   the program checks the reveal against the seal. Each player's page checks it too, and says so on the result screen.
 - **The question comes from the chain.** Both pages read it from the duel account, not from the referee, so the
   referee cannot show it to one player earlier or differently.
+- **Different stakes still meet.** The home screen shows how many rivals wait at each stake. A player can also accept
+  to play for less: then a rival with a smaller stake is matched at that stake, and the program hands back the
+  difference the moment the rival joins (or it never leaves the wallet, for whoever arrives second). A duel is never
+  played for more than either player chose, nor for less than the least they accepted.
 - **The referee cannot play, and the fee is fixed.** Neither player may be the referee's key. The fee is the one in
   force when the duel was opened, capped at 10% by the program.
 - **Nothing can get stuck.** Leaving while waiting returns the stake, less the 0.000005 SOL network fee of returning
@@ -133,7 +137,7 @@ audit. Plut00 runs on devnet, where nothing has value.
 ```sh
 npm test                                       # the rules, the program's byte layouts, the join check, payouts
 PLUT00_TEST_RPC=http://127.0.0.1:8899 PLUT00_TEST_ADMIN=chain/keys/admin.json npm test
-                                               # + 19 on a local validator: the program and the referee with two wallets
+                                               # + 21 on a local validator: the program and the referee with two wallets
 PLUT00_TEST_RPC=… PLUT00_TEST_ADMIN=… npm run test:e2e
                                                # two browsers with test wallets play a duel and get paid on chain
 ```

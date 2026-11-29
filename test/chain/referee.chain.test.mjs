@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createSolanaRpc, createKeyPairSignerFromBytes, createKeyPairSignerFromPrivateKeyBytes, generateKeyPairSigner, getTransactionDecoder, getTransactionEncoder, lamports, partiallySignTransaction, signTransaction } from '@solana/kit';
 import { io as connect } from 'socket.io-client';
 import { startServer } from '../../server/index.mjs';
-import { createChainMatch } from '../../lib/chain-match.mjs';
+import { createChainMatch, watchLobby } from '../../lib/chain-match.mjs';
 import { QUESTIONS } from '../../lib/questions.mjs';
 import * as E from '../../lib/escrow.mjs';
 
@@ -66,7 +66,7 @@ before(async () => {
   const exists = await E.fetchConfig(rpc);
   await run(await (exists ? E.updateConfigIx : E.initializeIx)({ admin, settings }), [admin]);
   const secret = JSON.stringify([...seed, ...E.addressBytes(referee.address)]);     // the solana-keygen layout
-  server = await startServer({ port: 0, origins: [SITE], rpcUrl: RPC, refereeSecret: secret, introMs: 300, roundSeconds: 4, lockMs: 400, verifyForMs: 8000, sweepEveryMs: 3_600_000, abandonedAfterSecs: 0 });
+  server = await startServer({ port: 0, origins: [SITE], rpcUrl: RPC, refereeSecret: secret, introMs: 300, roundSeconds: 4, lockMs: 400, verifyForMs: 8000, sweepEveryMs: 3_600_000, abandonedAfterSecs: 0, preferOwnMs: 4000 });
   url = `http://localhost:${server.port}`;
 });
 after(() => server?.close());
@@ -161,6 +161,46 @@ test('when nobody answers right, the program calls a tie once the time is over, 
   }
   assert.ok(start.a - (await balance(a.kp)) < 100_000n, 'A lost only network fees');
   assert.ok(start.b - (await balance(b.kp)) < 100_000n, 'B lost only network fees');
+});
+
+test('a rival at your own stake comes first; with nobody there, different stakes meet at the lower one', { skip, timeout: 180_000 }, async () => {
+  const seenLobby = [];
+  const stop = await watchLobby((l) => seenLobby.push(l), { server: url, io: (u, o) => connect(u, { ...o, extraHeaders: { origin: SITE }, forceNew: true }) });
+  const [a, b, c, d] = await Promise.all(['Iris', 'Juan', 'Kai', 'Lu'].map(player));
+  // C wants 0.05 and A never goes under 0.1: they never fit, so C waits alone, and the lobby shows it
+  c.match.send('join', { stake: 50, floor: 50 });
+  await c.next('waiting');
+  for (let i = 0; i < 40 && !seenLobby.some((l) => l.waiting[50] === 1); i++) await wait(250);
+  assert.ok(seenLobby.some((l) => l.waiting[50] === 1), 'the lobby shows one rival waiting at 0.05');
+
+  // A puts up 0.25 and also plays down to 0.1. B comes with 0.1, but D comes with 0.25 before A's time to find its
+  // own stake is up: A plays D at 0.25, and B is not paired with A
+  a.match.send('join', { stake: 250, floor: 100 });
+  await a.next('waiting');
+  b.match.send('join', { stake: 100, floor: 100 });
+  await wait(500);
+  d.match.send('join', { stake: 250, floor: 250 });
+  const [foundAD] = await Promise.all([a.next('found'), d.next('found')]);
+  assert.equal(foundAD.pot, 500, 'the same stake came first');
+  const { question } = await a.next('question');
+  a.match.send('answer', rightIndex(question));
+  await Promise.all([a.next('win'), d.next('lose')]);
+
+  // now E wants 0.25 but plays down to 0.1, and nobody else comes at 0.25: after its time, it joins B at 0.1
+  const e = await player('Mar');
+  const eStart = await balance(e.kp);
+  e.match.send('join', { stake: 250, floor: 100 });
+  const [foundEB] = await Promise.all([e.next('found', 90_000), b.next('found', 90_000)]);
+  assert.equal(foundEB.pot, 200, 'they play for 0.1 each');
+  const spent = eStart - (await balance(e.kp));
+  assert.ok(spent < SOL / 10n + SOL / 50n, 'E, arriving second, only ever puts up 0.1 (plus the session key)');
+  const q2 = (await e.next('question')).question;
+  b.match.send('answer', rightIndex(q2));
+  await Promise.all([b.next('win'), e.next('lose')]);
+  c.match.send('cancel');
+  await c.next('refunded');
+  for (const p of [a, b, c, d, e]) p.match.close();
+  stop();
 });
 
 test('a player who claims a deposit that never happened gets nothing', { skip, timeout: 60_000 }, async () => {

@@ -14,7 +14,8 @@ export default function HowTo({ open, onClose }) {
     <dialog ref={ref} className="howto" onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
       <h2>How to play</h2>
       <ol>
-        <li>Choose a stake. Your rival puts up the same.</li>
+        <li>Choose a stake. Your rival puts up the same; a pink number shows rivals already waiting. If you also play
+          for less, a rival with a smaller stake can take you on at theirs.</li>
         <li>One question appears, with four answers and {ROUND_SECONDS} seconds on the clock.</li>
         <li>The first right answer takes the pot, minus a {FEE_PERCENT}% house cut.</li>
         <li>Each answer locks you out for {LOCK_MS / 1000} seconds, and your rival is still playing.</li>

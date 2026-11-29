@@ -4,7 +4,7 @@
 //   PLAYER_A=a.json PLAYER_B=b.json node scripts/devnet-smoke.mjs
 //
 // Optional: MATCH_SERVER (default https://plut00-referee.onrender.com), SOLANA_RPC (default devnet),
-// ORIGIN (default https://plut00.aeisone.com, must be one the referee allows), STAKE in thousandths (default 50).
+// ORIGIN (default https://plut00.aeisone.com, must be one the referee allows).
 
 import { readFileSync } from 'node:fs';
 import { createKeyPairSignerFromBytes, createSolanaRpc, getTransactionDecoder, getTransactionEncoder, partiallySignTransaction } from '@solana/kit';
@@ -16,7 +16,7 @@ import * as E from '../lib/escrow.mjs';
 const SERVER = process.env.MATCH_SERVER || 'https://plut00-referee.onrender.com';
 const RPC = process.env.SOLANA_RPC || 'https://api.devnet.solana.com';
 const ORIGIN = process.env.ORIGIN || 'https://plut00.aeisone.com';
-const STAKE = Number(process.env.STAKE || 50);
+const STAKE = 50;                                          // B's stake; A asks for 0.1 but also plays for less
 const rpc = createSolanaRpc(RPC);
 const load = async (p) => createKeyPairSignerFromBytes(Uint8Array.from(JSON.parse(readFileSync(p, 'utf8'))));
 const sol = (l) => (Number(l) / 1e9).toFixed(6);
@@ -54,14 +54,14 @@ const before = { a: await balance(a.kp), b: await balance(b.kp) };
 console.log(`A ${a.kp.address}  ${sol(before.a)} SOL`);
 console.log(`B ${b.kp.address}  ${sol(before.b)} SOL`);
 
-console.log(`A puts up ${STAKE / 1000} SOL…`);
-a.match.send('join', { stake: STAKE });
+console.log('A puts up 0.1 SOL, and also plays for less…');
+a.match.send('join', { stake: 100, floor: 50 });
 await a.next('waiting', 180_000);
 console.log('  A\'s stake is in the escrow');
-console.log('B joins…');
+console.log(`B joins with ${STAKE / 1000} SOL…`);
 b.match.send('join', { stake: STAKE });
 const found = await b.next('found', 180_000);
-console.log(`  duel on: B faces ${found.opponent.name}, pot ${found.pot / 1000} SOL`);
+console.log(`  duel on: B faces ${found.opponent.name}, pot ${found.pot / 1000} SOL (A got the other 0.05 back)`);
 const { question } = await b.next('question');
 const q = QUESTIONS.find((x) => x.id === question.id);
 console.log(`  question: ${question.question}`);
@@ -71,12 +71,13 @@ const lose = await a.next('lose', 120_000).catch(() => ({}));
 console.log(`  B wins. Payout: ${explorer(win.signature)}`);
 console.log(`  answer sealed on chain before the question: ${win.sealed === true && lose.sealed === true ? 'checked by both players' : 'NOT confirmed'}`);
 
+a.match.close(); b.match.close();
+await new Promise((r) => setTimeout(r, 6000));             // the session keys empty back into the players' wallets first
 const after = { a: await balance(a.kp), b: await balance(b.kp) };
 const { payout } = E.payoutOf(BigInt(STAKE) * 1_000_000n, 500);
 console.log(`A ${sol(before.a)} -> ${sol(after.a)}  (${sol(after.a - before.a)})`);
 console.log(`B ${sol(before.b)} -> ${sol(after.b)}  (+${sol(after.b - before.b)}; the pot less 5% is ${sol(payout)}, less B's stake and network fees)`);
-const ok = after.b - before.b > payout - BigInt(STAKE) * 1_000_000n - 1_000_000n && win.sealed === true;
+const ok = after.b - before.b > payout - BigInt(STAKE) * 1_000_000n - 1_000_000n && win.sealed === true && found.pot === 2 * STAKE
+  && before.a - after.a < BigInt(STAKE) * 1_000_000n + 1_000_000n;                 // A lost the 0.05 played, not the 0.1 asked
 console.log(ok ? '✓ the duel ran end to end on devnet' : '✗ the winner was not paid as expected');
-a.match.close(); b.match.close();
-await new Promise((r) => setTimeout(r, 6000));             // the session keys empty back into the players' wallets
 process.exit(ok ? 0 : 1);

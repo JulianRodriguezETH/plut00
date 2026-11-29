@@ -6,9 +6,9 @@ Holds both stakes of a duel and pays them out. Anchor 1.2, Solana 3.1.
 | --- | --- | --- |
 | `initialize` | the program's upgrade authority, once | Sets referee, treasury, fee (at most 10%), stake limits, time limit. |
 | `update_config` | the admin | Changes those rules; can pause new duels. |
-| `create_duel` | player A (never the referee) | Opens a duel, puts A's stake in it, funds A's session key with 0.001 SOL and keeps the fee in force. |
+| `create_duel` | player A (never the referee) | Opens a duel with A's stake and the least A also plays for (the floor), funds A's session key with 0.001 SOL and keeps the fee in force. |
 | `cancel` | player A or the referee | Closes a duel nobody joined; it goes back to A, less the referee's network fee when the referee closes it. |
-| `join_duel` | player B (never the referee), co-signed by the referee | Puts B's stake in, funds B's session key and stores the referee's seal of question and answer; the duel is locked. |
+| `join_duel` | player B (never the referee), co-signed by the referee | Puts in a stake between A's floor and A's stake (A gets the difference back at once), funds B's session key and stores the referee's seal of question and answer; the duel is locked. |
 | `open_question` | the referee | Posts the question (at most 256 bytes); answers count from now. |
 | `answer` | a session key of the duel | Records an option (0 to 3), each tried once per player, at least 4 s after the same player's last, within 15 s of the question. |
 | `settle` | the referee | Reveals salt and right answer; if they match the seal, pays the first right answer recorded the pot minus the duel's fee. No right answer: a tie, once the 15 s are over. A duel whose question never opened can only be a tie. |

@@ -6,11 +6,12 @@
 //! right answer it sealed before the question was seen; the program checks it against the seal and works out the
 //! winner itself. If the referee never does its part, anyone can return both stakes once the time limit passes.
 //!
-//!   create_duel     player A puts up the stake and names a session key (it answers for A without wallet prompts)
+//!   create_duel     player A puts up the stake, the least they would also play for, and a session key (it
+//!                   answers for A without wallet prompts)
 //!   cancel          player A (or the referee) closes an open duel; A gets it back (less the referee's network
 //!                   fee, when the referee has to clean up after A)
-//!   join_duel       player B puts up the same stake and names a session key, with the referee's signature and its
-//!                   sealed answer; the duel is locked
+//!   join_duel       player B puts up a stake between A's least and A's stake (A gets the difference back at once)
+//!                   and names a session key, with the referee's signature and its sealed answer; the duel is locked
 //!   open_question   the referee posts the question; the clock starts
 //!   answer          a player's session key answers; the chain keeps the order
 //!   settle          the referee reveals the sealed answer; the program finds the first right answer and pays it.
@@ -62,10 +63,12 @@ pub mod plut00_escrow {
         Ok(())
     }
 
-    pub fn create_duel(ctx: Context<CreateDuel>, duel_id: u64, stake: u64) -> Result<()> {
+    /// `floor` is the least player A also accepts to play for, if a rival comes with less (at most `stake`).
+    pub fn create_duel(ctx: Context<CreateDuel>, duel_id: u64, stake: u64, floor: u64) -> Result<()> {
         let config = &ctx.accounts.config;
         require!(!config.paused, EscrowError::Paused);
         require!(stake >= config.min_stake && stake <= config.max_stake, EscrowError::StakeOutOfRange);
+        require!(floor >= config.min_stake && floor <= stake, EscrowError::StakeOutOfRange);
         let player_a = ctx.accounts.player_a.key();
         require_keys_neq!(player_a, config.referee, EscrowError::RefereeCannotPlay);
         let session = ctx.accounts.session.key();
@@ -85,6 +88,7 @@ pub mod plut00_escrow {
         duel.session_a = session;
         duel.session_b = Pubkey::default();
         duel.question_at = 0;
+        duel.floor = floor;
         duel.question = Vec::new();
         duel.answers = Vec::new();
 
@@ -111,7 +115,8 @@ pub mod plut00_escrow {
 
     /// `answer_seal` is sha256(duel address, salt, right answer, question): the referee fixes the question and its
     /// right answer before anyone sees them, and must show them for the duel to be paid.
-    pub fn join_duel(ctx: Context<JoinDuel>, answer_seal: [u8; 32]) -> Result<()> {
+    /// `stake` is what player B puts up: player A's stake, or less down to A's floor; A gets the difference back now.
+    pub fn join_duel(ctx: Context<JoinDuel>, answer_seal: [u8; 32], stake: u64) -> Result<()> {
         let config = &ctx.accounts.config;
         require!(!config.paused, EscrowError::Paused);
         let player_b = ctx.accounts.player_b.key();
@@ -125,8 +130,10 @@ pub mod plut00_escrow {
             EscrowError::BadSession
         );
         require!(answer_seal != [0u8; 32], EscrowError::BadSeal);
+        require!(stake >= duel.floor && stake <= duel.stake && stake >= config.min_stake, EscrowError::StakeOutOfRange);
 
-        let stake = duel.stake;
+        let back = duel.stake - stake;
+        duel.stake = stake;
         duel.player_b = player_b;
         duel.session_b = session;
         duel.answer_seal = answer_seal;
@@ -136,6 +143,8 @@ pub mod plut00_escrow {
         let b = ctx.accounts.player_b.to_account_info();
         transfer(CpiContext::new(System::id(), Transfer { from: b.clone(), to: duel.to_account_info() }), stake)?;
         transfer(CpiContext::new(System::id(), Transfer { from: b, to: ctx.accounts.session.to_account_info() }), SESSION_LAMPORTS)?;
+        // after the transfers: lamports moved by hand before a CPI would not add up for the runtime
+        move_lamports(&duel.to_account_info(), &ctx.accounts.player_a.to_account_info(), back)?;
         emit!(DuelLocked { duel: duel.key(), player_b });
         Ok(())
     }
@@ -356,6 +365,8 @@ pub struct Duel {
     pub session_a: Pubkey,
     pub session_b: Pubkey,
     pub question_at: i64,
+    /// The least player A accepted to play for; the stake can come down to it when B joins.
+    pub floor: u64,
     #[max_len(256)]
     pub question: Vec<u8>,
     #[max_len(8)]
@@ -434,6 +445,9 @@ pub struct JoinDuel<'info> {
     pub config: Account<'info, Config>,
     #[account(mut, seeds = [b"duel", duel.player_a.as_ref(), &duel.duel_id.to_le_bytes()], bump = duel.bump)]
     pub duel: Account<'info, Duel>,
+    /// CHECK: gets back the part of A's stake above B's; must be the duel's player A
+    #[account(mut, address = duel.player_a @ EscrowError::WrongPlayer)]
+    pub player_a: UncheckedAccount<'info>,
     /// CHECK: a fresh key made by player B's page; it only receives SESSION_LAMPORTS and later signs answers
     #[account(mut)]
     pub session: UncheckedAccount<'info>,

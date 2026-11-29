@@ -111,6 +111,14 @@ a.primary { display: inline-grid; place-items: center; color: inherit; text-deco
 .chip:hover:not(:disabled) { color: var(--bone); }
 .chip[aria-checked='true'] { color: var(--bone); border-color: var(--line); }
 .chip:disabled { opacity: 0.4; text-decoration: line-through; }
+.chip { position: relative; }
+/* rivals waiting at that stake: the drawing's pink, which marks the rival everywhere */
+.chip .waiting { position: absolute; top: -9px; right: -7px; min-width: 20px; padding: 2px 5px 3px; border-radius: 10px; background: var(--wash); color: var(--void); font-family: var(--plain); font-style: normal; font-size: 15px; line-height: 1; text-align: center; }
+.wallet { flex-wrap: wrap; }
+.wallet .sep { width: 1px; height: 14px; background: var(--line); margin: 0 6px; }
+.lower { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+.lower:hover { color: var(--bone); }
+.lower input { accent-color: var(--bone); width: 15px; height: 15px; margin: 0; }
 
 .name { display: flex; align-items: baseline; gap: 10px; color: var(--ash); }
 .name input { width: 170px; background: transparent; border: 0; border-bottom: 1px solid var(--line); padding: 2px 0; color: var(--bone); }

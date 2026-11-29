@@ -19,7 +19,8 @@ test('instruction names match what Anchor derives', async () => {
   const ix = await E.createDuelIx({ playerA: wallet, duelId: 7n, stake: 5n, session: wallet });
   const want = createHash('sha256').update('global:create_duel').digest().subarray(0, 8);
   assert.deepEqual([...ix.data.subarray(0, 8)], [...want]);
-  assert.equal(ix.data.length, 24);
+  assert.equal(ix.data.length, 32);
+  assert.equal(new DataView(ix.data.buffer).getBigUint64(24, true), 5n, 'the floor defaults to the stake');
   assert.equal(new DataView(ix.data.buffer).getBigUint64(8, true), 7n);
   assert.equal(new DataView(ix.data.buffer).getBigUint64(16, true), 5n);
 });
@@ -36,16 +37,18 @@ test('a duel account decodes, and anything else is refused', () => {
   v.setUint16(106, 500, true);
   bytes.fill(9, 108, 140);
   v.setBigInt64(204, 1700000200n, true);                       // question_at, after the two session keys
+  v.setBigUint64(212, 50_000_000n, true);                      // floor
   const q = new TextEncoder().encode('{"id":"x"}');
-  v.setUint32(212, q.length, true);
-  bytes.set(q, 216);
-  v.setUint32(216 + q.length, 2, true);                        // two answers
-  bytes.set([1, 3], 220 + q.length); v.setBigInt64(222 + q.length, 1700000203n, true);
-  bytes.set([0, 1], 230 + q.length); v.setBigInt64(232 + q.length, 1700000208n, true);
+  v.setUint32(220, q.length, true);
+  bytes.set(q, 224);
+  v.setUint32(224 + q.length, 2, true);                        // two answers
+  bytes.set([1, 3], 228 + q.length); v.setBigInt64(230 + q.length, 1700000203n, true);
+  bytes.set([0, 1], 238 + q.length); v.setBigInt64(240 + q.length, 1700000208n, true);
   const d = E.decodeDuel(bytes);
   assert.equal(d.feeBps, 500);
   assert.deepEqual([...d.answerSeal], Array(32).fill(9));
   assert.equal(d.questionAt, 1700000200n);
+  assert.equal(d.floor, 50_000_000n);
   assert.equal(new TextDecoder().decode(d.question), '{"id":"x"}');
   assert.deepEqual(d.answers, [{ by: 1, index: 3, at: 1700000203n }, { by: 0, index: 1, at: 1700000208n }]);
   assert.equal(E.firstRight(d.answers, 1), 'A');
@@ -64,16 +67,19 @@ test('a join sent by the server is signed only if it is exactly a join of this d
   const [me, referee, other, session] = await Promise.all([generateKeyPairSigner(), generateKeyPairSigner(), generateKeyPairSigner(), generateKeyPairSigner()]);
   const duel = await E.duelAddress(other.address, 1n);
   const seal = new Uint8Array(32).fill(1);
-  const join = await E.joinDuelIx({ playerB: me.address, referee: referee.address, duel, seal, session: session.address });
-  const ctx = { wallet: me.address, duel, referee: referee.address, session: session.address };
+  const join = await E.joinDuelIx({ playerB: me.address, playerA: other.address, referee: referee.address, duel, seal, stake: 100n, session: session.address });
+  const ctx = { wallet: me.address, duel, playerA: other.address, stake: 100n, referee: referee.address, session: session.address };
   assert.equal(E.isJoinOf(tx(me.address, [join]), ctx), true);
   assert.equal(E.isJoinOf(tx(me.address, [join, await E.createDuelIx({ playerA: me.address, duelId: 2n, stake: 1n, session: session.address })]), ctx), false, 'an extra instruction');
-  assert.equal(E.isJoinOf(tx(other.address, [await E.joinDuelIx({ playerB: me.address, referee: referee.address, duel, seal, session: session.address })]), ctx), false, 'someone else pays');
-  assert.equal(E.isJoinOf(tx(me.address, [await E.joinDuelIx({ playerB: me.address, referee: referee.address, duel, seal, session: other.address })]), ctx), false, 'another session key');
+  const variant = async (over) => E.joinDuelIx({ playerB: me.address, playerA: other.address, referee: referee.address, duel, seal, stake: 100n, session: session.address, ...over });
+  assert.equal(E.isJoinOf(tx(other.address, [await variant({})]), ctx), false, 'someone else pays');
+  assert.equal(E.isJoinOf(tx(me.address, [await variant({ session: other.address })]), ctx), false, 'another session key');
+  assert.equal(E.isJoinOf(tx(me.address, [await variant({ stake: 101n })]), ctx), false, 'another stake');
+  assert.equal(E.isJoinOf(tx(me.address, [await variant({ playerA: referee.address })]), ctx), false, 'refunds someone else');
   await assert.rejects(E.joinDuelIx({ playerB: me.address, referee: referee.address, duel }), /seal/);
   assert.equal(E.isJoinOf(tx(me.address, [join]), { ...ctx, duel: other.address }), false, 'another duel');
   assert.equal(E.isJoinOf(tx(me.address, [join]), { ...ctx, referee: other.address }), false, 'another referee');
-  const forged = { ...join, programAddress: other.address };
+  const forged = { ...join, programAddress: (await generateKeyPairSigner()).address };
   assert.equal(E.isJoinOf(tx(me.address, [forged]), ctx), false, 'another program');
   assert.equal(E.isJoinOf({ messageBytes: new Uint8Array([1, 2, 3]) }, ctx), false, 'garbage');
 });

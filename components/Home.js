@@ -4,7 +4,9 @@ import { asset } from '@/lib/base.mjs';
 import { short as shortAddress } from '@/lib/wallet.mjs';
 
 // `funds`: what can be staked, in thousandths of a SOL (the wallet's devnet SOL less the network fees).
-export default function Home({ funds, stake, onStake, account, wallets, onConnect, onDisconnect, notice, sound, onSound, onHowTo, onFind }) {
+// `waiting`: how many rivals wait at each stake. `lower`: whether the player also accepts to play for less.
+export default function Home({ funds, stake, onStake, account, wallets, onConnect, onDisconnect, notice, sound, onSound, onHowTo, onFind,
+  waiting = {}, lower, onLower }) {
   const short = !account || funds < stake;
   const art = useRef(null);
 
@@ -51,18 +53,27 @@ export default function Home({ funds, stake, onStake, account, wallets, onConnec
           <>
             <div className="row">
               <div className="choice" role="radiogroup" aria-label="Stake, in devnet SOL, for each player">
-                {STAKES.map((value) => (
-                  <button key={value} role="radio" aria-checked={stake === value} className="chip" disabled={funds < value} onClick={() => onStake(value)}>
-                    {formatSol(value)}
-                  </button>
-                ))}
+                {STAKES.map((value) => {
+                  const n = waiting[value] || 0;
+                  return (
+                    <button key={value} role="radio" aria-checked={stake === value} className="chip" disabled={funds < value} onClick={() => onStake(value)}
+                            aria-label={`${formatSol(value)} SOL${n ? `, ${n} waiting` : ''}`} data-testid={`stake-${value}`}>
+                      {formatSol(value)}{n > 0 && <i className="waiting" aria-hidden="true">{n}</i>}
+                    </button>
+                  );
+                })}
               </div>
               <button className="primary" onClick={onFind} disabled={short}>Find a duel</button>
             </div>
-            <p className="wallet muted">
+            <div className="wallet muted">
+              <label className="lower">
+                <input type="checkbox" checked={lower} onChange={(e) => onLower(e.target.checked)} />
+                Also play for less
+              </label>
+              <span className="sep" aria-hidden="true" />
               {account.icon && <img src={account.icon} alt="" width="16" height="16" />}{shortAddress(account.address)}
               <button className="textbutton" onClick={onDisconnect}>Disconnect</button>
-            </p>
+            </div>
           </>
         ) : (
           <div className="row">

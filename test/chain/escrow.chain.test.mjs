@@ -60,20 +60,22 @@ const RIGHT = 1;
 const QBYTES = E.questionBytes(QUESTION);
 const secrets = new Map();    // duel -> { salt, sessionA, sessionB }
 
-async function openDuel(player, stake = SOL / 10n) {
+async function openDuel(player, stake = SOL / 10n, floor = stake) {
   const duelId = E.newDuelId();
   const session = await generateKeyPairSigner();
-  await run(await E.createDuelIx({ playerA: player, duelId, stake, session: session.address }), [player]);
+  await run(await E.createDuelIx({ playerA: player, duelId, stake, floor, session: session.address }), [player]);
   const duel = await E.duelAddress(player.address, duelId);
   secrets.set(duel, { sessionA: session });
   return duel;
 }
-async function join(player, duel, { signer = referee, session } = {}) {
+async function join(player, duel, { signer = referee, session, stake, playerA } = {}) {
   // the referee seals the question and signs first, as the match server does, then the player
   session ||= await generateKeyPairSigner();
+  const open = await E.fetchDuel(rpc, duel);
   const salt = E.newSalt();
   const seal = await E.sealOf(duel, salt, RIGHT, QBYTES);
-  const tx = await E.buildTransaction(rpc, { feePayer: player.address, instructions: [await E.joinDuelIx({ playerB: player, referee: signer, duel, seal, session: session.address })] });
+  const ix = await E.joinDuelIx({ playerB: player, playerA: playerA ?? open?.playerA ?? a.address, referee: signer, duel, seal, stake: stake ?? open?.stake ?? 0n, session: session.address });
+  const tx = await E.buildTransaction(rpc, { feePayer: player.address, instructions: [ix] });
   const half = await partiallySignTransaction([signer.keyPair], tx);
   const signature = await E.sendAndConfirm(rpc, await signTransaction([player.keyPair], half));
   Object.assign(secrets.get(duel) ?? secrets.set(duel, {}).get(duel), { salt, sessionB: session });    // only a join that went through seals anything
@@ -128,6 +130,23 @@ test('a duel holds both stakes, funds both session keys, and can only be joined 
   await fails(join(stranger, duel), /right state/i);
   lockedForExpiry = duel;
   openForExpiry = await openDuel(a);
+});
+
+test('a rival with less plays for less, down to the floor player A chose, and A gets the difference back at once', { skip }, async () => {
+  await fails(openDuel(a, SOL / 10n, SOL / 5n), /outside the allowed range/i);                   // a floor above the stake
+  await fails(openDuel(a, SOL / 10n, SOL / 1000n), /outside the allowed range/i);                // a floor below the minimum
+  const duel = await openDuel(a, SOL / 4n, SOL / 20n);                                           // 0.25, or down to 0.05
+  assert.equal((await E.fetchDuel(rpc, duel)).floor, SOL / 20n);
+  await fails(join(b, duel, { stake: SOL / 100n }), /outside the allowed range/i);              // under the floor
+  await fails(join(b, duel, { stake: SOL / 2n }), /outside the allowed range/i);                // over the stake
+  await fails(join(b, duel, { stake: SOL / 10n, playerA: stranger.address }), /player/i);       // the difference goes to A only
+  const before = await balance(a);
+  await join(b, duel, { stake: SOL / 10n });
+  const d = await E.fetchDuel(rpc, duel);
+  assert.equal(d.stake, SOL / 10n, 'the duel is now for 0.1 each');
+  assert.equal(await balance(a), before + (SOL / 4n - SOL / 10n), 'A got 0.15 back as B joined');
+  assert.equal(d.lamports - 2n * d.stake, await rpc.getMinimumBalanceForRentExemption(BigInt(E.DUEL_SIZE)).send());
+  await run(await E.settleIx({ referee, duel, playerA: a.address, playerB: b.address, treasury: treasury.address }), [referee]);   // never asked: a tie
 });
 
 test('the referee can never be one of the players', { skip }, async () => {

@@ -4,9 +4,16 @@
 // all it can do is post the question it sealed at join time, show the sealed answer at the end, or return stakes.
 //
 // The flow, as the browser sees it (lib/chain-match.mjs speaks the other side):
-//   join {stake, wallet, session}  -> create {duelId, stakeLamports}    first in line: put your stake in a new duel
+//   (on connect)                   -> lobby {waiting: {stake: count}}  who is waiting, at which stake, kept current
+//   join {stake, floor, wallet, session}
+//                                  -> create {duelId, stakeLamports, floorLamports}
+//                                                                      nobody to meet yet: put your stake in a new duel
 //   created                        -> waiting                          once the deposit is seen on chain
-//   join ... (second player)       -> sign-join {transaction}          the join, already signed by the referee
+//   join ... (a player who fits)   -> sign-join {transaction, stakeLamports}
+//                                                                      the join, already signed by the referee. Two
+//                                                                      players fit when each accepts the other's stake
+//                                                                      or less: they play for the lower one, and the
+//                                                                      program gives the host back the difference
 //   joined                         -> found / question / countdown     once both deposits are seen on chain; the
 //                                                                      question itself is read from the chain
 //   (answers go to the chain)      -> wrong / rival-wrong              as the server sees them land
@@ -57,6 +64,7 @@ export async function startServer({
   watchEveryMs = 500,              // how often the duel account is read while the question is open
   sweepEveryMs = 60_000,
   abandonedAfterSecs = 180,        // an open duel nobody is waiting on is returned after this
+  preferOwnMs = 15_000,            // how long a player looks for a rival at their own stake before playing for less
   log = () => {},
 } = {}) {
   if (!refereeSecret) throw new Error('REFEREE_SECRET_KEY is not set');
@@ -81,17 +89,19 @@ export async function startServer({
 
   // ---------- state ----------
   //
-  // A ticket is one player's place in the game: { socket, wallet, stake, phase, duel, duelId, timer }.
-  // phase: 'creating' (told to deposit) -> 'waiting' (deposit seen) ; 'pending' (second in line) -> 'joining'
-  //        (signing the join) ; both -> 'playing'.
+  // A ticket is one player's place in the game: { socket, wallet, session, stake, floor, phase, duel, duelId, timer }.
+  // `stake` is what the player asked for and `floor` the least they also accept (both in thousandths of a SOL).
+  // phase: 'creating' (told to deposit) -> 'waiting' (deposit seen: a host others can join) ;
+  //        'pending' (in the queue) -> 'joining' (signing the join of a host's duel) ; both -> 'playing'.
   const tickets = new Map();             // wallet -> ticket
-  const hosts = new Map();               // stake -> the ticket whose duel others join ('creating' or 'waiting')
-  const lines = new Map();               // stake -> tickets waiting for that host
+  const hosts = new Set();               // tickets whose duel others may join ('creating' or 'waiting'), oldest first
+  let queue = [];                        // tickets looking for a host, oldest first
   const busy = new Set();                // duel addresses this server is handling right now
   const owed = new Map();                // duel address -> { salt, right } (or {} for a tie) whose settle has not gone through yet
   const perAddress = new Map();
 
-  const line = (stake) => lines.get(stake) || (lines.set(stake, []), lines.get(stake));
+  const fits = (h, t) => h.floor <= t.stake && t.floor <= h.stake;          // each accepts what the other can put up
+  const playable = (h, t) => Math.min(h.stake, t.stake);
 
   async function send(instruction) {
     const tx = await E.buildTransaction(rpc, { feePayer: referee.address, instructions: [instruction] });
@@ -109,63 +119,110 @@ export async function startServer({
     return null;
   }
 
+  /** How many hosts wait at each stake: the home screen shows it, so few players can find each other. */
+  let lobbyTimer = null;
+  const lobbyNow = () => {
+    const waiting = Object.fromEntries(STAKES.map((x) => [x, 0]));
+    for (const h of hosts) if (h.phase === 'waiting' && !h.joiner) waiting[h.stake] += 1;
+    for (const t of queue) waiting[t.stake] += 1;
+    return { waiting };
+  };
+  function lobbyChanged() {
+    clearTimeout(lobbyTimer);
+    lobbyTimer = setTimeout(() => io.emit('lobby', lobbyNow()), 200);
+  }
+
   function drop(ticket) {
     clearTimeout(ticket.timer);
     if (tickets.get(ticket.wallet) === ticket) tickets.delete(ticket.wallet);
     if (ticket.socket.data.ticket === ticket) ticket.socket.data.ticket = null;
-    const l = lines.get(ticket.stake);
-    if (l) lines.set(ticket.stake, l.filter((t) => t !== ticket));
-    if (hosts.get(ticket.stake) === ticket) {
-      hosts.delete(ticket.stake);
-      promote(ticket.stake);
-    }
+    queue = queue.filter((t) => t !== ticket);
+    if (hosts.delete(ticket)) lobbyChanged();
+    match();
   }
 
-  /** The host left: the next in line becomes the host and is asked to deposit. */
-  function promote(stake) {
-    const next = line(stake).shift();
-    if (next) host(next);
+  /**
+   * Pairs the queue with the hosts. A player's own stake comes first: a rival who chose the same stake is always
+   * taken over one with another. Two players with different stakes are paired (at the lower one) only once the one
+   * who would play for less than they chose has looked for their own stake for preferOwnMs. A player nobody fits
+   * becomes a host and deposits.
+   */
+  let matchTimer = null;
+  function match() {
+    const now = Date.now();
+    let next = Infinity;
+    const take = (t) => { queue = queue.filter((x) => x !== t); };
+    for (const t of [...queue]) {
+      if (!queue.includes(t)) continue;
+      const free = [...hosts].filter((h) => !h.joiner && h.wallet !== t.wallet && fits(h, t));
+      // 1. someone at the same stake
+      const same = free.filter((h) => h.stake === t.stake);
+      const sameReady = same.find((h) => h.phase === 'waiting');
+      if (sameReady) { take(t); offer(sameReady, t); continue; }
+      if (same.length) continue;                                     // their deposit is on its way: wait for it
+      if (queue.some((u) => u !== t && u.stake === t.stake)) {       // another player wants the same: one hosts
+        take(t); host(t); continue;
+      }
+      // 2. someone at another stake, once whoever would come down has had their time to find their own
+      const others = free.filter((h) => h.phase === 'waiting').map((h) => ({
+        h, due: Math.max(h.stake > t.stake ? h.waitingSince + preferOwnMs : 0, t.stake > h.stake ? t.since + preferOwnMs : 0),
+      }));
+      const ready = others.filter((x) => x.due <= now).sort((x, y) => playable(y.h, t) - playable(x.h, t) || x.h.waitingSince - y.h.waitingSince);
+      if (ready.length) { take(t); offer(ready[0].h, t); continue; }
+      if (others.length) { next = Math.min(next, ...others.map((x) => x.due)); continue; }
+      if (free.length) continue;                                     // a host that fits is still depositing
+      // 3. nobody: this player hosts at their own stake
+      take(t); host(t);
+    }
+    clearTimeout(matchTimer);
+    if (next < Infinity) matchTimer = setTimeout(match, Math.max(next - now, 0) + 20);
+    lobbyChanged();
   }
 
   function host(ticket) {
     ticket.phase = 'creating';
     ticket.duelId = E.newDuelId();
-    hosts.set(ticket.stake, ticket);
+    hosts.add(ticket);
     E.duelAddress(ticket.wallet, ticket.duelId, programId).then((duel) => {
       ticket.duel = duel;
-      ticket.socket.emit('create', { duelId: ticket.duelId.toString(), stakeLamports: (BigInt(ticket.stake) * LAMPORTS_PER_THOUSANDTH).toString(), programId });
+      ticket.socket.emit('create', {
+        duelId: ticket.duelId.toString(), programId,
+        stakeLamports: (BigInt(ticket.stake) * LAMPORTS_PER_THOUSANDTH).toString(),
+        floorLamports: (BigInt(ticket.floor) * LAMPORTS_PER_THOUSANDTH).toString(),
+      });
       ticket.timer = setTimeout(() => { ticket.socket.emit('failed', { reason: 'Your stake did not arrive in time.' }); drop(ticket); }, createWithinMs);
     });
   }
 
-  /** The host's deposit is in: offer the duel to the first in line. */
-  async function offer(stake) {
-    const h = hosts.get(stake);
-    if (!h || h.phase !== 'waiting' || h.joiner) return;
-    const joiner = line(stake).shift();
-    if (!joiner) return;
+  /** A host's deposit is in and a ticket fits it: the ticket is asked to join, for the lower of the two stakes. */
+  async function offer(h, joiner) {
+    const stake = playable(h, joiner);
     joiner.phase = 'joining';
     joiner.duel = h.duel;
+    joiner.host = h;
+    joiner.playing = stake;
     h.joiner = joiner;
+    lobbyChanged();
+    const release = () => { if (h.joiner === joiner) h.joiner = null; lobbyChanged(); };
     try {
       // the question is chosen now and sealed into the duel by the join itself
       h.question = drawQuestion();
       h.questionBytes = E.questionBytes(h.question);
       h.salt = E.newSalt();
       h.seal = await E.sealOf(h.duel, h.salt, h.question.answer, h.questionBytes);
-      const tx = await E.buildTransaction(rpc, { feePayer: joiner.wallet, instructions: [await E.joinDuelIx({ playerB: joiner.wallet, referee, duel: h.duel, seal: h.seal, session: joiner.session, programId })] });
+      const lamports = BigInt(stake) * LAMPORTS_PER_THOUSANDTH;
+      const tx = await E.buildTransaction(rpc, { feePayer: joiner.wallet, instructions: [await E.joinDuelIx({ playerB: joiner.wallet, playerA: h.wallet, referee, duel: h.duel, seal: h.seal, stake: lamports, session: joiner.session, programId })] });
       const half = await partiallySignTransaction([referee.keyPair], tx);
-      joiner.socket.emit('sign-join', { transaction: toBase64(getTransactionEncoder().encode(half)), duel: h.duel });
+      joiner.socket.emit('sign-join', { transaction: toBase64(getTransactionEncoder().encode(half)), duel: h.duel, stakeLamports: lamports.toString() });
       joiner.timer = setTimeout(() => {
         joiner.socket.emit('failed', { reason: 'The join was not signed in time.' });
-        h.joiner = null;
+        release();
         drop(joiner);
-        offer(stake);
       }, joinWithinMs);
     } catch (error) {
       log('offer failed', error);
-      h.joiner = null;
       joiner.socket.emit('failed', { reason: 'Could not prepare the duel. Try again.' });
+      release();
       drop(joiner);
     }
   }
@@ -173,8 +230,7 @@ export async function startServer({
   // ---------- the duel itself ----------
 
   function startDuel(a, b, onChain) {
-    const stake = BigInt(a.stake) * LAMPORTS_PER_THOUSANDTH;
-    const { pot, payout } = E.payoutOf(stake, onChain.feeBps);                // the fee the duel was opened with
+    const { pot, payout } = E.payoutOf(onChain.stake, onChain.feeBps);       // the stake played and the fee the duel was opened with
     const duel = {
       a, b, address: a.duel, salt: a.salt, right: a.question.answer, questionBytes: a.questionBytes, payout,
       over: false, open: false, left: roundSeconds, seen: 0,
@@ -187,9 +243,10 @@ export async function startServer({
       me.match = duel;
       me.socket.emit('found', { opponent: { name: rival.name, bot: false }, pot: Number(pot / LAMPORTS_PER_THOUSANDTH), introMs, duel: duel.address });
     }
-    hosts.delete(a.stake);
+    hosts.delete(a);
+    lobbyChanged();
     duel.intro = setTimeout(() => openQuestion(duel).catch((error) => { log('open question failed', duel.address, error.message); finish(duel, true); }), introMs);
-    promote(a.stake);                  // anyone else in line gets a new host
+    match();
   }
 
   /** Posts the question on chain; once it is there, the players read it and the clock runs. */
@@ -272,24 +329,23 @@ export async function startServer({
     join(socket, payload) {
       if (socket.data.ticket || !payload || typeof payload !== 'object') return;
       const wallet = asWallet(payload.wallet);
-      const stake = payload.stake;
       const session = asWallet(payload.session);
-      if (!wallet || !STAKES.includes(stake)) return socket.emit('failed', { reason: 'That is not a valid wallet or stake.' });
+      const stake = payload.stake;
+      const floor = payload.floor ?? stake;
+      if (!wallet || !STAKES.includes(stake) || !STAKES.includes(floor) || floor > stake) return socket.emit('failed', { reason: 'That is not a valid wallet or stake.' });
       if (!session || session === wallet || session === referee.address) return socket.emit('failed', { reason: 'That is not a valid session key.' });
       if (wallet === referee.address) return socket.emit('failed', { reason: 'The referee cannot play.' });
       const lamports = BigInt(stake) * LAMPORTS_PER_THOUSANDTH;
-      if (lamports < config.minStake || lamports > config.maxStake) return socket.emit('failed', { reason: 'That stake is not allowed right now.' });
+      if (lamports < config.minStake || lamports > config.maxStake || BigInt(floor) * LAMPORTS_PER_THOUSANDTH < config.minStake) return socket.emit('failed', { reason: 'That stake is not allowed right now.' });
       if (config.paused) return socket.emit('failed', { reason: 'Duels are paused.' });
       if (tickets.has(wallet)) return socket.emit('failed', { reason: 'This wallet is already in a duel.' });
 
-      const ticket = { socket, wallet, session, stake, name: `${wallet.slice(0, 4)}…${wallet.slice(-4)}`, phase: 'pending' };     // players are known by their wallet
+      const ticket = { socket, wallet, session, stake, floor, name: `${wallet.slice(0, 4)}…${wallet.slice(-4)}`, phase: 'pending', since: Date.now() };     // players are known by their wallet
       tickets.set(wallet, ticket);
       socket.data.ticket = ticket;
-      const h = hosts.get(stake);
-      if (!h) return host(ticket);
-      line(stake).push(ticket);
-      socket.emit('waiting');
-      offer(stake);
+      queue.push(ticket);
+      match();
+      if (ticket.phase === 'pending') socket.emit('waiting');
     },
 
     async created(socket) {
@@ -297,24 +353,28 @@ export async function startServer({
       if (!t || t.phase !== 'creating' || t.verifying) return;
       t.verifying = true;
       const expected = BigInt(t.stake) * LAMPORTS_PER_THOUSANDTH;
-      const d = await seen(t.duel, (x) => x.state === 'open' && x.playerA === t.wallet && x.stake === expected && x.sessionA === t.session);
+      const floor = BigInt(t.floor) * LAMPORTS_PER_THOUSANDTH;
+      const d = await seen(t.duel, (x) => x.state === 'open' && x.playerA === t.wallet && x.stake === expected && x.floor === floor && x.sessionA === t.session);
       t.verifying = false;
       if (tickets.get(t.wallet) !== t) return;                    // left meanwhile; the sweep returns the stake
       if (!d) return socket.emit('failed', { reason: 'Your stake was not found on chain yet. Try again.' });
       clearTimeout(t.timer);
       t.phase = 'waiting';
+      t.waitingSince = Date.now();
       socket.emit('waiting', { duel: t.duel });
-      offer(t.stake);
+      lobbyChanged();
+      match();
     },
 
     async joined(socket) {
       const t = socket.data.ticket;
       if (!t || t.phase !== 'joining' || t.verifying) return;
       t.verifying = true;
-      const h = hosts.get(t.stake);
+      const h = t.host;
       const d = await seen(t.duel, (x) => x.state === 'locked' && x.playerB === t.wallet);
       t.verifying = false;
-      const sealed = d && h?.seal && d.sessionB === t.session && d.answerSeal.every((x, i) => x === h.seal[i]);
+      const sealed = d && h?.seal && d.sessionB === t.session && d.stake === BigInt(t.playing) * LAMPORTS_PER_THOUSANDTH
+        && d.answerSeal.every((x, i) => x === h.seal[i]);
       if (!d || !sealed || !h || h.joiner !== t || tickets.get(h.wallet) !== h) {
         if (d) {
           // both stakes are in but the duel cannot be played as sealed (the host is gone): both go back
@@ -324,7 +384,6 @@ export async function startServer({
         socket.emit('failed', { reason: d ? 'Your rival left before the duel began. Both stakes are being returned.' : 'Your join was not found on chain.' });
         if (h && h.joiner === t) h.joiner = null;
         drop(t);
-        if (!d) offer(t.stake);
         return;
       }
       startDuel(h, t, d);
@@ -341,7 +400,7 @@ export async function startServer({
   async function leave(t, why) {
     const { phase, duel } = t;
     if (phase === 'playing') return;              // the duel goes on without them: their rival may still answer
-    const h = hosts.get(t.stake);
+    const h = phase === 'joining' ? t.host : t;
     drop(t);
     if (phase === 'joining' && h && h.joiner === t) {
       // the join may already be on chain: look before offering the host's duel to someone else
@@ -354,10 +413,11 @@ export async function startServer({
         drop(h);
         sweep();
       } else {
-        offer(t.stake);
+        lobbyChanged();
+        match();
       }
     }
-    if (phase === 'waiting' && h === t) {
+    if (phase === 'waiting') {
       if (t.joiner) t.joiner.socket.emit('failed', { reason: 'Your rival left before the duel began.' });
       // return the deposit now; if the join slipped in meanwhile, the sweep settles it
       const signature = await send(await E.cancelIx({ signer: referee, playerA: t.wallet, duel, programId })).catch(() => null);
@@ -424,6 +484,7 @@ export async function startServer({
     const open = (perAddress.get(where) || 0) + 1;
     if (open > maxPerAddress || io.engine.clientsCount > maxConnections) return socket.disconnect(true);
     perAddress.set(where, open);
+    socket.emit('lobby', lobbyNow());
 
     let spent = 0, windowStart = Date.now();
     const withinBudget = () => {
@@ -449,7 +510,7 @@ export async function startServer({
     http.once('error', reject);
     http.listen(port, () => resolve({
       io, http, port: http.address().port, referee: referee.address, sweep,
-      close: () => new Promise((done) => { clearInterval(sweeper); io.close(() => done()); }),
+      close: () => new Promise((done) => { clearInterval(sweeper); clearTimeout(matchTimer); clearTimeout(lobbyTimer); io.close(() => done()); }),
     }));
   });
 }
