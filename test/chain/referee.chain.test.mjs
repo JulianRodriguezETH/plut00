@@ -45,7 +45,7 @@ async function player(name) {
   await fund(kp);
   const match = await createChainMatch({ wallet: asWallet(kp), name, server: url, rpcUrl: RPC, io: (u, o) => connect(u, { ...o, extraHeaders: { origin: SITE }, forceNew: true }) });
   const log = [];
-  for (const e of ['status', 'waiting', 'found', 'question', 'countdown', 'wrong', 'rival-wrong', 'settling', 'win', 'lose', 'draw', 'refunded', 'failed']) match.on(e, (p) => log.push([e, p]));
+  for (const e of ['status', 'waiting', 'found', 'question', 'countdown', 'wrong', 'rival-wrong', 'settling', 'win', 'lose', 'draw', 'refunded', 'failed', 'unsent']) match.on(e, (p) => log.push([e, p]));
   const next = (event, ms = 60_000) => new Promise((resolve, reject) => {
     const started = Date.now();
     const look = () => { const hit = log.find(([e]) => e === event); if (hit) { log.splice(log.indexOf(hit), 1); return resolve(hit[1]); } if (Date.now() - started > ms) return reject(new Error(`${name}: no ${event}; saw ${log.map(([e]) => e)}`)); setTimeout(look, 100); };
@@ -80,16 +80,23 @@ test('two wallets duel: both stakes go in, the winner is paid on chain, the fee 
   const [foundA] = await Promise.all([a.next('found'), b.next('found')]);
   assert.match(foundA.opponent.name, /^\w{4}…\w{4}$/, 'rivals are known by their wallet');
   assert.equal(foundA.pot, 200);
-  const [qa] = await Promise.all([a.next('question'), b.next('question')]);
+  const [qa, qb] = await Promise.all([a.next('question'), b.next('question')]);
+  assert.deepEqual(qa.question, qb.question, 'both read the same question from the chain');
   const bBefore = await balance(b.kp);
+  const wrong = [0, 1, 2, 3].find((i) => i !== rightIndex(qa.question));
+  a.match.send('answer', wrong);
+  assert.equal((await a.next('wrong')).index, wrong, 'the referee saw the wrong answer land');
+  await b.next('rival-wrong');
   b.match.send('answer', rightIndex(qa.question));
   const [win, lose] = await Promise.all([b.next('win'), a.next('lose')]);
   assert.ok(win.signature, 'the payout has a transaction');
   assert.equal(lose.signature, win.signature);
+  assert.equal(await E.outcomeOf(rpc, win.signature), 'B', 'the program itself paid B');
   assert.equal(win.sealed, true, 'the winner checked the answer against the seal on chain');
   assert.equal(lose.sealed, true, 'and so did the loser');
   const { fee, payout } = E.payoutOf(SOL / 10n, 500);
-  assert.equal(await balance(b.kp), bBefore + payout, 'the winner receives the pot minus 5%');
+  const gained = (await balance(b.kp)) - bBefore;
+  assert.ok(gained >= payout && gained <= payout + E.SESSION_LAMPORTS, 'the winner receives the pot minus 5% (and, soon, what is left in the session key)');
   assert.equal(await balance(treasury), treasuryBefore + fee);
   a.match.close(); b.match.close();
 });
@@ -103,6 +110,7 @@ test('a player who waits and then cancels gets the stake back from chain', { ski
   a.match.send('cancel');
   const r = await a.next('refunded');
   assert.ok(r.signature);
+  for (let i = 0; i < 20 && start - (await balance(a.kp)) >= 100_000n; i++) await wait(500);     // the session key empties back
   assert.ok(start - (await balance(a.kp)) < 100_000n, 'only the network fees are gone');
   a.match.close();
 });
@@ -117,7 +125,7 @@ test('closing the tab while waiting returns the stake too', { skip, timeout: 90_
   assert.ok(start - (await balance(a.kp)) < 100_000n);
 });
 
-test('leaving in the middle of a duel hands the pot to the rival', { skip, timeout: 120_000 }, async () => {
+test('a player who leaves mid-duel does not stop it: the rival can still answer and be paid', { skip, timeout: 120_000 }, async () => {
   const a = await player('Eva'), b = await player('Fito');
   a.match.send('join', { stake: 250 });
   await a.next('waiting');
@@ -125,11 +133,34 @@ test('leaving in the middle of a duel hands the pot to the rival', { skip, timeo
   await Promise.all([a.next('found'), b.next('found')]);
   const aBefore = await balance(a.kp);
   b.match.close();
+  const { question } = await a.next('question');
+  a.match.send('answer', rightIndex(question));
   const win = await a.next('win');
-  assert.ok(win.signature);
+  assert.equal(await E.outcomeOf(rpc, win.signature), 'A');
   const rent = await rpc.getMinimumBalanceForRentExemption(BigInt(E.DUEL_SIZE)).send();
-  assert.equal(await balance(a.kp), aBefore + E.payoutOf(SOL / 4n, 500).payout + rent, 'player A also gets the duel account rent back');
+  const gained = (await balance(a.kp)) - aBefore;
+  const base = E.payoutOf(SOL / 4n, 500).payout + rent;
+  assert.ok(gained >= base && gained <= base + E.SESSION_LAMPORTS, 'player A also gets the duel account rent back');
   a.match.close();
+});
+
+test('when nobody answers right, the program calls a tie once the time is over, and both stakes go back', { skip, timeout: 120_000 }, async () => {
+  const a = await player('Gala'), b = await player('Hugo');
+  const start = { a: await balance(a.kp), b: await balance(b.kp) };
+  a.match.send('join', { stake: 50 });
+  await a.next('waiting');
+  b.match.send('join', { stake: 50 });
+  await Promise.all([a.next('found'), b.next('found')]);
+  const [draw] = await Promise.all([a.next('draw', 90_000), b.next('draw', 90_000)]);
+  assert.equal(await E.outcomeOf(rpc, draw.signature), 'tie');
+  assert.equal(draw.sealed, true);
+  a.match.close(); b.match.close();
+  for (let i = 0; i < 20; i++) {                         // the session keys empty back into the wallets
+    if (start.a - (await balance(a.kp)) < 100_000n && start.b - (await balance(b.kp)) < 100_000n) break;
+    await wait(500);
+  }
+  assert.ok(start.a - (await balance(a.kp)) < 100_000n, 'A lost only network fees');
+  assert.ok(start.b - (await balance(b.kp)) < 100_000n, 'B lost only network fees');
 });
 
 test('a player who claims a deposit that never happened gets nothing', { skip, timeout: 60_000 }, async () => {
@@ -137,7 +168,7 @@ test('a player who claims a deposit that never happened gets nothing', { skip, t
   const s = connect(url, { transports: ['websocket'], extraHeaders: { origin: SITE }, forceNew: true, reconnection: false });
   const seen = [];
   s.onAny((e, p) => seen.push([e, p]));
-  s.emit('join', { stake: 100, wallet: kp.address, name: 'Liar' });
+  s.emit('join', { stake: 100, wallet: kp.address, session: (await generateKeyPairSigner()).address, name: 'Liar' });
   await once(s, 'create');
   s.emit('created');                                         // no transaction was ever sent
   await once(s, 'failed');
@@ -152,7 +183,7 @@ test('the sweep returns duels left on chain with nobody waiting', { skip, timeou
   const kp = await generateKeyPairSigner();
   await fund(kp);
   const duelId = E.newDuelId();
-  await run(await E.createDuelIx({ playerA: kp, duelId, stake: SOL / 20n }), [kp]);
+  await run(await E.createDuelIx({ playerA: kp, duelId, stake: SOL / 20n, session: (await generateKeyPairSigner()).address }), [kp]);
   const duel = await E.duelAddress(kp.address, duelId);
   assert.ok(await E.fetchDuel(rpc, duel));
   await server.sweep();

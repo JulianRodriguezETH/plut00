@@ -78,4 +78,5 @@ console.log(`B ${sol(before.b)} -> ${sol(after.b)}  (+${sol(after.b - before.b)}
 const ok = after.b - before.b > payout - BigInt(STAKE) * 1_000_000n - 1_000_000n && win.sealed === true;
 console.log(ok ? '✓ the duel ran end to end on devnet' : '✗ the winner was not paid as expected');
 a.match.close(); b.match.close();
+await new Promise((r) => setTimeout(r, 6000));             // the session keys empty back into the players' wallets
 process.exit(ok ? 0 : 1);

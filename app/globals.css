@@ -248,7 +248,8 @@ a.primary { display: inline-grid; place-items: center; color: inherit; text-deco
 .answer:active:not(:disabled) { background: var(--bone); color: var(--void); }
 .answer.missed { border-color: var(--blood); color: var(--blood); text-decoration: line-through; animation: miss 0.3s; }
 .answer.missed kbd { color: var(--blood); }
-.answers.locked .answer:not(.missed) { opacity: 0.38; }
+.answers.locked .answer:not(.missed):not(.sent) { opacity: 0.38; }
+.answer.sent { border-color: var(--bone); border-style: dashed; }
 @keyframes miss { 25% { transform: translateX(-6px); } 50% { transform: translateX(5px); } 75% { transform: translateX(-3px); } }
 
 /* the end: the right answer lights up, everything else steps back */

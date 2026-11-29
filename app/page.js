@@ -155,14 +155,15 @@ export default function Page() {
     m.on('status', (s) => { setStatus(s); if (s.step === 'deposited') refreshBalance(); });
     m.on('found', ({ opponent, pot, introMs }) => {
       setDuel({ opponent, pot, payout: settle(bet).payout, introMs, phase: 'versus', question: null, left: 0, total: 0,
-                missed: [], lockedUntil: 0, lockMs: 0, rivalLockedUntil: 0, note: '' });
+                missed: [], sent: [], lockedUntil: 0, lockMs: 0, rivalLockedUntil: 0, note: '' });
       setScreen('duel');
       play('found');
       silence.current = setTimeout(lost, SILENCE_MS);
     });
     m.on('question', ({ question, seconds }) => setDuel((d) => d && { ...d, phase: 'question', question, left: seconds, total: seconds }));
     m.on('countdown', (left) => setDuel((d) => d && { ...d, left }));
-    m.on('wrong', ({ lockMs }) => setDuel((d) => d && { ...d, lockedUntil: Date.now() + lockMs, lockMs, note: 'Wrong. Your answers are locked for a moment.' }));
+    m.on('wrong', ({ index }) => setDuel((d) => d && { ...d, missed: [...d.missed, index], sent: d.sent.filter((i) => i !== index), note: 'Wrong. Your answers are locked for a moment.' }));
+    m.on('unsent', ({ index, reason }) => setDuel((d) => d && { ...d, sent: d.sent.filter((i) => i !== index), note: reason }));
     m.on('rival-wrong', () => setDuel((d) => d && { ...d, rivalLockedUntil: Date.now() + LOCK_MS, note: `${d.opponent.name} missed and is locked. Your move.` }));
     m.on('settling', ({ outcome, answer }) => {                  // the answer is known, the payout is on its way
       setDuel((d) => d && { ...d, phase: 'over', outcome, answer, settling: true });
@@ -186,9 +187,11 @@ export default function Page() {
 
   const answer = useCallback((index) => {
     const d = duelNow.current;
-    if (!d || d.phase !== 'question' || Date.now() < d.lockedUntil || d.missed.includes(index)) return;
-    duelNow.current = { ...d, missed: [...d.missed, index] };
-    setDuel((now) => now && { ...now, missed: [...now.missed, index] });
+    if (!d || d.phase !== 'question' || Date.now() < d.lockedUntil || d.missed.includes(index) || d.sent.includes(index)) return;
+    // every answer locks the buttons for a moment (the program refuses a second one too soon); the chain decides
+    const lockedUntil = Date.now() + LOCK_MS;
+    duelNow.current = { ...d, sent: [...d.sent, index], lockedUntil };
+    setDuel((now) => now && { ...now, sent: [...now.sent, index], lockedUntil, lockMs: LOCK_MS, note: 'Sent to the chain…' });
     match.current?.send('answer', index);
   }, []);
 

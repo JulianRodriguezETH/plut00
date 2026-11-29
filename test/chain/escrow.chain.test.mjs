@@ -36,6 +36,11 @@ const fails = (promise, pattern) => assert.rejects(promise, (e) => {
   const text = `${e.message} ${JSON.stringify(e.context ?? {}, (_, v) => (typeof v === 'bigint' ? String(v) : v))}`;
   return pattern ? pattern.test(text) : true;
 });
+/** The chain's clock: the block time of the latest slot. */
+const chainNow = async () => BigInt(await rpc.getBlockTime(await rpc.getSlot({ commitment: 'confirmed' }).send()).send());
+async function untilChain(t) {
+  while (await chainNow() <= t) await wait(500);
+}
 
 const settings = (over = {}) => ({
   referee: referee.address, treasury: treasury.address, feeBps: 500,
@@ -50,11 +55,45 @@ before(async () => {
   await Promise.all([admin, referee, a, b, stranger].map((k) => fund(k)));
 });
 
-let lockedForExpiry;          // a duel locked early in the run, expired at the end
-let openForExpiry;            // a duel left open early in the run, expired at the end
+const QUESTION = { id: 'q-test', question: 'Two plus two?', options: ['3', '4', '5', '22'] };
+const RIGHT = 1;
+const QBYTES = E.questionBytes(QUESTION);
+const secrets = new Map();    // duel -> { salt, sessionA, sessionB }
 
-const QUESTION = { id: 'q-test', question: 'Two plus two?', options: ['3', '4', '5', '22'], answer: 1 };
-const reveals = new Map();    // duel -> the reveal sealed into it by join()
+async function openDuel(player, stake = SOL / 10n) {
+  const duelId = E.newDuelId();
+  const session = await generateKeyPairSigner();
+  await run(await E.createDuelIx({ playerA: player, duelId, stake, session: session.address }), [player]);
+  const duel = await E.duelAddress(player.address, duelId);
+  secrets.set(duel, { sessionA: session });
+  return duel;
+}
+async function join(player, duel, { signer = referee, session } = {}) {
+  // the referee seals the question and signs first, as the match server does, then the player
+  session ||= await generateKeyPairSigner();
+  const salt = E.newSalt();
+  const seal = await E.sealOf(duel, salt, RIGHT, QBYTES);
+  const tx = await E.buildTransaction(rpc, { feePayer: player.address, instructions: [await E.joinDuelIx({ playerB: player, referee: signer, duel, seal, session: session.address })] });
+  const half = await partiallySignTransaction([signer.keyPair], tx);
+  const signature = await E.sendAndConfirm(rpc, await signTransaction([player.keyPair], half));
+  Object.assign(secrets.get(duel) ?? secrets.set(duel, {}).get(duel), { salt, sessionB: session });    // only a join that went through seals anything
+  return signature;
+}
+const openQ = async (duel, signer = referee, question = QBYTES) => run(await E.openQuestionIx({ referee: signer, duel, question }), [signer]);
+const answer = (duel, session, index) => run(E.answerIx({ session: session.address, duel, index }), [session]);
+const settleIx = (duel, over = {}) => E.settleIx({ referee, duel, playerA: a.address, playerB: b.address, treasury: treasury.address, salt: secrets.get(duel).salt, right: RIGHT, ...over });
+
+/** A duel between a and b, locked and with its question open. */
+async function asking() {
+  const duel = await openDuel(a);
+  await join(b, duel);
+  await openQ(duel);
+  return duel;
+}
+
+let lockedForExpiry;          // a duel locked early in the run, expired at the end
+let askingForExpiry;          // a duel asked early in the run and never settled, expired at the end
+let openForExpiry;            // a duel left open early in the run, expired at the end
 
 test('only the upgrade authority can set the rules, and the fee is capped at 10%', { skip }, async () => {
   await fails(run(await E.initializeIx({ admin: stranger, settings: settings() }), [stranger]));
@@ -67,37 +106,26 @@ test('only the upgrade authority can set the rules, and the fee is capped at 10%
   await fails(run(await E.updateConfigIx({ admin: stranger, settings: settings() }), [stranger]));
 });
 
-async function openDuel(player, stake = SOL / 10n) {
-  const duelId = E.newDuelId();
-  await run(await E.createDuelIx({ playerA: player, duelId, stake }), [player]);
-  return E.duelAddress(player.address, duelId);
-}
-async function join(player, duel, signer = referee) {
-  // the referee seals the question and signs first, as the match server does, then the player
-  const reveal = E.makeReveal(QUESTION);
-  const seal = await E.sealOf(duel, reveal);
-  const tx = await E.buildTransaction(rpc, { feePayer: player.address, instructions: [await E.joinDuelIx({ playerB: player, referee: signer, duel, seal })] });
-  const half = await partiallySignTransaction([signer.keyPair], tx);
-  const signature = await E.sendAndConfirm(rpc, await signTransaction([player.keyPair], half));
-  reveals.set(duel, reveal);                                // only a join that went through seals anything
-  return signature;
-}
-
-test('a duel holds both stakes and can only be joined with the referee', { skip }, async () => {
+test('a duel holds both stakes, funds both session keys, and can only be joined with the referee', { skip }, async () => {
   await fails(openDuel(a, SOL / 1000n), /outside the allowed range/i);
   await fails(openDuel(a, 2n * SOL), /outside the allowed range/i);
   const duel = await openDuel(a);
   let d = await E.fetchDuel(rpc, duel);
   assert.equal(d.state, 'open');
   assert.equal(d.playerA, a.address);
-  await fails(join(b, duel, stranger), /referee/i);
+  assert.equal(d.sessionA, secrets.get(duel).sessionA.address);
+  assert.equal(await balance(d.sessionA), E.SESSION_LAMPORTS, 'player A funded the session key');
+  await fails(join(b, duel, { signer: stranger }), /referee/i);
   await fails(join(a, duel), /themselves/i);
+  await fails(join(b, duel, { session: secrets.get(duel).sessionA }), /session/i);
+  await fails(join(b, duel, { session: b }), /session/i);
   await join(b, duel);
   d = await E.fetchDuel(rpc, duel);
   assert.equal(d.state, 'locked');
   assert.equal(d.playerB, b.address);
+  assert.equal(await balance(d.sessionB), E.SESSION_LAMPORTS);
+  assert.equal(d.lamports - 2n * d.stake, await rpc.getMinimumBalanceForRentExemption(BigInt(E.DUEL_SIZE)).send(), 'the account holds the two stakes and its rent');
   await fails(join(stranger, duel), /right state/i);
-  assert.equal(await E.revealMatches({ duel, seal: d.answerSeal, reveal: reveals.get(duel), question: QUESTION, answer: 1 }), true);
   lockedForExpiry = duel;
   openForExpiry = await openDuel(a);
 });
@@ -109,30 +137,92 @@ test('the referee can never be one of the players', { skip }, async () => {
   await run(await E.cancelIx({ signer: a, playerA: a.address, duel }), [a]);
 });
 
-test('the referee pays the winner the pot minus 5%, the fee goes to the treasury, and the duel closes', { skip }, async () => {
+test('only the referee opens the question, once, and only session keys of the duel answer', { skip }, async () => {
+  const duel = await openDuel(a);
+  const { sessionA } = secrets.get(duel);
+  await fails(answer(duel, sessionA, 0), /right state/i);                                        // not joined yet
+  await join(b, duel);
+  await fails(answer(duel, sessionA, 0), /right state/i);                                        // no question yet
+  await fails(openQ(duel, stranger), /referee/i);
+  await fails(openQ(duel, referee, new Uint8Array(300)), /between 1 and 256/i);
+  await openQ(duel);
+  await fails(openQ(duel), /right state/i);
+  const d = await E.fetchDuel(rpc, duel);
+  assert.equal(d.state, 'asking');
+  assert.deepEqual(E.readQuestion(d.question), QUESTION);
+  const fake = await generateKeyPairSigner();
+  await fund(fake, 1n);
+  await fails(answer(duel, fake, 1), /not a session key/i);
+  await fails(answer(duel, a, 1), /not a session key/i);                                          // not even the player's wallet
+  await fails(answer(duel, sessionA, 4), /options are 0 to 3/i);
+  askingForExpiry = duel;
+});
+
+test('the program pays the first right answer the chain recorded, whatever the referee would rather', { skip, timeout: 60_000 }, async () => {
+  const duel = await asking();
+  const { sessionA, sessionB } = secrets.get(duel);
+  await answer(duel, sessionB, 0);                                                                // B is wrong
+  await fails(answer(duel, sessionB, 0), /each tried once/i);
+  await fails(answer(duel, sessionB, RIGHT), /too soon/i);                                        // B is locked out for a moment
+  await answer(duel, sessionA, RIGHT);                                                            // A is right
+  await answer(duel, sessionB, 3).catch(() => {});                                                // too soon or wrong: either way B does not win
+  const d = await E.fetchDuel(rpc, duel);
+  assert.equal(E.firstRight(d.answers, RIGHT), 'A');
+
+  // the referee cannot change the answer, the question or who gets paid
+  await fails(run(await settleIx(duel, { right: 0 }), [referee]), /does not match/i);
+  await fails(run(await settleIx(duel, { salt: E.newSalt() }), [referee]), /does not match/i);
+  await fails(run(await settleIx(duel, { playerB: stranger.address }), [referee]), /player/i);
+  await fails(run(await settleIx(duel, { treasury: stranger.address }), [referee]), /treasury/i);
+  await fails(run(await E.settleIx({ referee: stranger, duel, playerA: a.address, playerB: b.address, treasury: treasury.address, salt: secrets.get(duel).salt, right: RIGHT }), [stranger]), /referee/i);
+
+  const before = { a: await balance(a), b: await balance(b), t: await balance(treasury) };
+  const signature = await run(await settleIx(duel), [referee]);
+  const { fee, payout } = E.payoutOf(d.stake, 500);
+  assert.equal(await balance(a), before.a + payout + (d.lamports - 2n * d.stake), 'A gets the pot less 5%, and the account rent');
+  assert.equal(await balance(b), before.b);
+  assert.equal(await balance(treasury), before.t + fee);
+  assert.equal(await E.fetchDuel(rpc, duel), null);
+  assert.equal(await E.outcomeOf(rpc, signature), 'A');
+  await fails(run(await settleIx(duel), [referee]));                                              // a duel pays once
+});
+
+test('when both are right, the one the chain saw first wins', { skip }, async () => {
+  const duel = await asking();
+  const { sessionA, sessionB } = secrets.get(duel);
+  await answer(duel, sessionB, RIGHT);
+  await answer(duel, sessionA, RIGHT);
+  const before = await balance(b);
+  const signature = await run(await settleIx(duel), [referee]);
+  assert.equal(await E.outcomeOf(rpc, signature), 'B');
+  assert.equal(await balance(b), before + E.payoutOf(SOL / 10n, 500).payout);
+});
+
+test('with no right answer it is a tie, but only once the time to answer is over; answers after it are refused', { skip, timeout: 60_000 }, async () => {
+  const duel = await asking();
+  const { sessionA } = secrets.get(duel);
+  await answer(duel, sessionA, 0);
+  await fails(run(await settleIx(duel), [referee]), /time is not up/i);
+  const d = await E.fetchDuel(rpc, duel);
+  await untilChain(d.questionAt + BigInt(E.ANSWER_SECS) + 1n);
+  await fails(answer(duel, secrets.get(duel).sessionB, RIGHT), /time to answer is over/i);
+  const before = { a: await balance(a), b: await balance(b), t: await balance(treasury) };
+  const signature = await run(await settleIx(duel), [referee]);
+  assert.equal(await E.outcomeOf(rpc, signature), 'tie');
+  assert.equal(await balance(b), before.b + d.stake);
+  assert.equal(await balance(a), before.a + d.lamports - d.stake);
+  assert.equal(await balance(treasury), before.t);
+});
+
+test('a duel whose question never opened can only end as a tie', { skip }, async () => {
   const duel = await openDuel(a);
   await join(b, duel);
   const d = await E.fetchDuel(rpc, duel);
-  const settle = (signer, over = {}) => E.settleIx({ referee: signer, duel, playerA: a.address, playerB: b.address, treasury: treasury.address, winner: E.WINNER.B, reveal: reveals.get(duel), ...over });
-
-  // a winner cannot be named without the very answer sealed at join time
-  await fails(run(await settle(referee, { reveal: new Uint8Array() }), [referee]), /does not match/i);
-  await fails(run(await settle(referee, { reveal: E.makeReveal({ ...QUESTION, answer: 2 }) }), [referee]), /does not match/i);
-  const tampered = reveals.get(duel).slice(); tampered[32] = 3;
-  await fails(run(await settle(referee, { reveal: tampered }), [referee]), /does not match/i);
-  await fails(run(await settle(stranger), [stranger]), /referee/i);
-  await fails(run(await settle(referee, { treasury: stranger.address }), [referee]), /treasury/i);
-  await fails(run(await settle(referee, { playerB: stranger.address }), [referee]), /player/i);
-  await fails(run(await settle(referee, { winner: 7 }), [referee]), /0, 1 or 2/);
-
-  const before = { a: await balance(a), b: await balance(b), t: await balance(treasury) };
-  await run(await settle(referee), [referee]);
-  const { fee, payout } = E.payoutOf(d.stake, 500);
-  assert.equal(await balance(b), before.b + payout);
-  assert.equal(await balance(treasury), before.t + fee);
-  assert.equal(await balance(a), before.a + (d.lamports - 2n * d.stake), 'player A gets the rent back');
-  assert.equal(await E.fetchDuel(rpc, duel), null);
-  await fails(run(await settle(referee), [referee]));                                             // a duel pays once
+  const before = { a: await balance(a), b: await balance(b) };
+  const signature = await run(await E.settleIx({ referee, duel, playerA: a.address, playerB: b.address, treasury: treasury.address }), [referee]);
+  assert.equal(await E.outcomeOf(rpc, signature), 'tie');
+  assert.equal(await balance(b), before.b + d.stake);
+  assert.equal(await balance(a), before.a + d.lamports - d.stake);
 });
 
 test('a duel is charged the fee in force when it was opened, whatever changes after', { skip }, async () => {
@@ -140,10 +230,12 @@ test('a duel is charged the fee in force when it was opened, whatever changes af
   await run(await E.updateConfigIx({ admin, settings: settings({ feeBps: 1000 }) }), [admin]);
   try {
     await join(b, duel);
+    await openQ(duel);
+    await answer(duel, secrets.get(duel).sessionA, RIGHT);
     const d = await E.fetchDuel(rpc, duel);
     assert.equal(d.feeBps, 500);
     const before = await balance(treasury);
-    await run(await E.settleIx({ referee, duel, playerA: a.address, playerB: b.address, treasury: treasury.address, winner: E.WINNER.A, reveal: reveals.get(duel) }), [referee]);
+    await run(await settleIx(duel), [referee]);
     assert.equal(await balance(treasury), before + E.payoutOf(d.stake, 500).fee);
     const fresh = await openDuel(a);
     assert.equal((await E.fetchDuel(rpc, fresh)).feeBps, 1000, 'new duels take the new fee');
@@ -151,17 +243,6 @@ test('a duel is charged the fee in force when it was opened, whatever changes af
   } finally {
     await run(await E.updateConfigIx({ admin, settings: settings() }), [admin]);
   }
-});
-
-test('a tie gives each player their own stake back', { skip }, async () => {
-  const duel = await openDuel(a);
-  await join(b, duel);
-  const d = await E.fetchDuel(rpc, duel);
-  const before = { a: await balance(a), b: await balance(b), t: await balance(treasury) };
-  await run(await E.settleIx({ referee, duel, playerA: a.address, playerB: b.address, treasury: treasury.address, winner: E.WINNER.NONE }), [referee]);
-  assert.equal(await balance(b), before.b + d.stake);
-  assert.equal(await balance(a), before.a + d.lamports - d.stake);
-  assert.equal(await balance(treasury), before.t);
 });
 
 test('an open duel can be cancelled by its player or the referee, nobody else, and never once locked', { skip }, async () => {
@@ -187,23 +268,24 @@ test('pausing stops new duels', { skip }, async () => {
   await run(await E.updateConfigIx({ admin, settings: settings() }), [admin]);
 });
 
-test('past the time limit anyone returns both stakes; not before', { skip, timeout: 120_000 }, async () => {
-  const duel = lockedForExpiry;
-  const d = await E.fetchDuel(rpc, duel);
-  const expire = (who) => E.expireIx({ caller: who, duel, playerA: a.address, playerB: b.address });
-  await fails(run(await expire(stranger), [stranger]), /not run out of time/i);
-  const now = () => rpc.getBlockTime(0n).send().catch(() => null);      // touch the RPC so the clock moves
-  while (BigInt(Math.floor(Date.now() / 1000)) <= d.lockedAt + 66n) { await now(); await wait(2000); }
-  const before = { a: await balance(a), b: await balance(b) };
-  await run(await expire(stranger), [stranger]);
-  assert.equal(await balance(b), before.b + d.stake);
-  assert.equal(await balance(a), before.a + d.lamports - d.stake);
-  assert.equal(await E.fetchDuel(rpc, duel), null);
+test('past the time limit anyone returns both stakes, asked or not; not before', { skip, timeout: 120_000 }, async () => {
+  const expire = (duel, who, withB = true) => E.expireIx({ caller: who, duel, playerA: a.address, ...(withB ? { playerB: b.address } : {}) });
+  await fails(run(await expire(lockedForExpiry, stranger), [stranger]), /not run out of time/i);
+  const last = await E.fetchDuel(rpc, askingForExpiry);
+  await untilChain(last.lockedAt + 61n);
+  for (const duel of [lockedForExpiry, askingForExpiry]) {
+    const d = await E.fetchDuel(rpc, duel);
+    const before = { a: await balance(a), b: await balance(b) };
+    await run(await expire(duel, stranger), [stranger]);
+    assert.equal(await balance(b), before.b + d.stake);
+    assert.equal(await balance(a), before.a + d.lamports - d.stake);
+    assert.equal(await E.fetchDuel(rpc, duel), null);
+  }
 
   // an open duel left behind: whoever closes it gets the network fee back from it, A the rest
   const open = await E.fetchDuel(rpc, openForExpiry);
   const was = { a: await balance(a), stranger: await balance(stranger) };
-  await run(await E.expireIx({ caller: stranger, duel: openForExpiry, playerA: a.address }), [stranger]);
+  await run(await expire(openForExpiry, stranger, false), [stranger]);
   assert.equal(await balance(stranger), was.stranger, 'the caller is out nothing');
   assert.equal(await balance(a), was.a + open.lamports - E.CLEANUP_LAMPORTS);
 });

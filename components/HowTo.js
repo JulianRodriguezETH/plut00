@@ -17,11 +17,11 @@ export default function HowTo({ open, onClose }) {
         <li>Choose a stake. Your rival puts up the same.</li>
         <li>One question appears, with four answers and {ROUND_SECONDS} seconds on the clock.</li>
         <li>The first right answer takes the pot, minus a {FEE_PERCENT}% house cut.</li>
-        <li>A wrong answer locks you out for {LOCK_MS / 1000} seconds, and your rival is still playing.</li>
+        <li>Each answer locks you out for {LOCK_MS / 1000} seconds, and your rival is still playing.</li>
         <li>If nobody gets it in time, both stakes go back.</li>
       </ol>
-      <p>Duels use SOL on Solana devnet, free test money with no value. Both stakes go into an escrow program on chain and
-        the program pays the winner; nobody holds them in between.</p>
+      <p>Duels use SOL on Solana devnet, free test money with no value. Both stakes, the question and every answer go on
+        chain, and the program itself pays the first right answer. Your wallet signs once, for the stake.</p>
       <button className="primary" onClick={onClose}>Got it</button>
     </dialog>
   );

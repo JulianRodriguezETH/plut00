@@ -129,6 +129,7 @@ try {
   ok('two wallets duel through the referee: the winner is paid on chain');
 
   await ana.page.getByRole('button', { name: 'Home', exact: true }).click();
+  await new Promise((r) => setTimeout(r, 4000));                // the last duel's session key empties back first
   const start = await balanceOf(ana.kp);
   await ana.page.getByRole('button', { name: 'Find a duel' }).click();
   await ana.page.waitForFunction(() => /escrow/.test(document.querySelector('.queue .line')?.innerText || ''), null, { timeout: 30000 });
@@ -136,6 +137,7 @@ try {
   await ana.page.keyboard.press('Escape');                       // Esc cancels
   await ana.page.waitForSelector('.home .notice');
   assert.match(await ana.page.locator('.home .notice').innerText(), /back in your wallet/);
+  for (let i = 0; i < 30 && start - (await balanceOf(ana.kp)) >= 100_000n; i++) await new Promise((r) => setTimeout(r, 500));   // the session key empties back
   assert.ok(start - (await balanceOf(ana.kp)) < 100_000n, 'only network fees were spent');
   ok('a waiting stake is returned when the player cancels');
 

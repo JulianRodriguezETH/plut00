@@ -7,12 +7,13 @@
 One question, two players, one pot. The first right answer takes it.
 
 Plut00 is a trivia duel on Solana. Both players put up the same stake and see the same question at the same instant,
-with twelve seconds on the clock. The first right answer takes the pot, minus a 5% cut. A wrong answer locks you out
-for five seconds while your rival keeps playing. If nobody gets it, both stakes go back.
+with twelve seconds on the clock. The first right answer takes the pot, minus a 5% cut. Each answer locks you out for
+five seconds while your rival keeps playing. If nobody gets it, both stakes go back.
 
-The stakes never pass through anyone's hands: each duel is an account of an escrow program on chain, which holds both
-stakes and pays the winner when the referee names them. Plut00 runs on **Solana devnet**, where SOL is free test money
-with no value.
+There is no one to trust in between. Each duel is an account of an escrow program on chain: it holds both stakes, shows
+the question, records every answer in the order the chain received it, and pays the first right one itself. The match
+server only pairs players and posts the question. Plut00 runs on **Solana devnet**, where SOL is free test money with no
+value.
 
 <p align="center">
   <img src="docs/duel.gif" alt="A full duel: connecting a wallet, the deposit, the introduction, the question, the right answer and the payout" width="800">
@@ -27,35 +28,35 @@ with no value.
 ## How a duel works
 
 ```
-   player A                         referee (server/index.mjs)                 player B
-      │  join {stake}                         │                                    │
-      │ ◄──────────── create {duelId} ─────── │                                    │
-      │  create_duel: stake → escrow ──────── chain ──► the referee reads it back   │
-      │                                       │ ◄────────────────── join {stake}   │
-      │                                       │ ── sign-join {tx, co-signed,       │
-      │                                       │      the answer sealed in it} ───► │
-      │                                       │   join_duel: stake → escrow ◄───── │
-      │                                       │   the referee reads it back        │
-      │ ◄─────────── found · question · countdown · wrong · rival-wrong ─────────► │
-      │                                       │  settle(winner, reveal) ──► chain:  │
-      │                                       │  pot − 5% to the winner, 5% to the  │
-      │ ◄──────── win / lose / draw {signature, reveal} ─────────────────────────► │
+   player A                  referee (server/index.mjs)                 player B
+      │ create_duel: stake + session key ─► chain                          │
+      │                              │ ◄──────────────────── join {stake}  │
+      │                              │ ── join tx, co-signed, with the     │
+      │                              │    question and answer sealed ────► │
+      │                              │      join_duel: stake + session key │
+      │                              │ open_question ─► chain              │
+      │ read the question ◄────────────────── chain ─────────────────────► │ read the question
+      │ answer (session key) ─► chain ◄───────────── answer (session key)  │
+      │                              │ settle(salt, answer) ─► chain:      │
+      │                              │ the program checks the seal, finds  │
+      │                              │ the first right answer, pays it     │
+      │ ◄──────── win / lose / draw {signature, salt, answer} ───────────► │
 ```
 
-- **A deposit only counts once it is on chain.** The referee reads every stake back from the escrow account before a
-  duel starts; a browser that says "I paid" without paying gets nothing.
-- **The referee can only name a result.** It can pay the winner, call a tie (both stakes back) or return an open duel to
-  its player. It cannot send the stakes anywhere else, and it can never be one of the players.
+- **The chain decides who was first.** Answers are transactions signed by a session key each page makes for the duel
+  (so the wallet signs once, for the stake). The program keeps them in the order the chain received them, refuses any
+  after the time to answer and any less than four seconds after the same player's last one, and pays the first right
+  answer. The referee cannot name a winner.
 - **The answer is sealed before the question.** When the second player joins, the referee writes into the duel a
-  sha256 of the question, the order of its options and the right answer. To pay a winner it has to reveal them, and the
-  program checks the reveal against the seal. Each player's page checks it too, and says so on the result screen.
-- **The fee is the one the duel was opened with.** The program caps it at 10%, and a later change only applies to new
-  duels.
-- **Nothing can get stuck.** Leaving while waiting returns the stake, less the 0.000005 SOL network fee of returning it.
-  Every minute the referee looks for duels left behind (a closed tab, a restart) and returns them. If the referee were
-  gone for good, anyone can call the program's `expire` after ten minutes and both stakes go back to their players.
-- **The browser checks what it signs.** Before the wallet is asked to sign the join the referee sends, the page checks
-  that it does exactly one thing: this wallet joins this duel of this program, and nothing else.
+  sha256 of the question, the order of its options and the right answer. To close the duel it has to reveal them, and
+  the program checks the reveal against the seal. Each player's page checks it too, and says so on the result screen.
+- **The question comes from the chain.** Both pages read it from the duel account, not from the referee, so the
+  referee cannot show it to one player earlier or differently.
+- **The referee cannot play, and the fee is fixed.** Neither player may be the referee's key. The fee is the one in
+  force when the duel was opened, capped at 10% by the program.
+- **Nothing can get stuck.** Leaving while waiting returns the stake, less the 0.000005 SOL network fee of returning
+  it. Every minute the referee closes duels left behind. If it were gone for good, anyone can call `expire` after ten
+  minutes and both stakes go back. What is left in the session keys goes back to the wallets at the end of the duel.
 
 ## Play it
 
@@ -63,6 +64,9 @@ Open the site, connect Phantom or Solflare set to **devnet**, pick a stake and f
 [faucet.solana.com](https://faucet.solana.com).
 
 Keys: `Enter` finds a duel and plays again, `1` to `4` answer, `Esc` cancels a search.
+
+The page asks the wallet to sign once per duel, for the stake. It also puts 0.001 SOL in the duel's session key, which
+pays for the answers; what is left goes back to the wallet when the duel ends.
 
 ## Run it yourself
 
@@ -93,11 +97,11 @@ every push to `main`. `render.yaml` describes the referee for Render.
 
 | Path | What is in it |
 | --- | --- |
-| `chain/programs/plut00_escrow` | The escrow program (Rust, Anchor 1.2): `create_duel`, `join_duel`, `settle`, `cancel`, `expire`. |
+| `chain/programs/plut00_escrow` | The escrow program (Rust, Anchor 1.2): `create_duel`, `join_duel`, `open_question`, `answer`, `settle`, `cancel`, `expire`. |
 | `lib/escrow.mjs` | Instructions, accounts and transactions for the program, shared by the browser and the referee. |
-| `lib/chain-match.mjs` | A duel from the browser's side: deposits through the wallet, and what the referee says, checked. |
+| `lib/chain-match.mjs` | A duel from the browser's side: deposits through the wallet, the session key, the question read from the chain, answers sent to it. |
 | `lib/wallet.mjs` | Wallets through the Wallet Standard: Phantom, Solflare, Backpack, with no wallet-specific code. |
-| `server/index.mjs` | The referee (socket.io): pairs players, asks the question, has the program pay. |
+| `server/index.mjs` | The referee (socket.io): pairs players, posts the question, watches the answers land, reveals the sealed answer. |
 | `lib/rules.mjs`, `lib/questions.mjs` | Stakes, clock, lock, cut, and the questions. |
 | `app/`, `components/` | The page and one file per screen. |
 | `scripts/harden.mjs` | Runs after the build and writes the Content-Security-Policy. |
@@ -106,27 +110,30 @@ every push to `main`. `render.yaml` describes the referee for Render.
 ## Security
 
 - **The program** checks every account it is given: the duel by its seeds, each player against the duel, the treasury
-  and the referee against the config. Rules can only be set by the program's upgrade authority. A duel can be joined only
-  with the referee's signature, only once, never by its own creator and never by the referee. A winner is paid only
-  against the answer sealed at join time. Every payout keeps the account rent-exempt until it closes.
-- **The referee's key** can, at worst, name the wrong winner of a duel already locked: it cannot play, cannot change
-  the answer it sealed, and cannot move the stakes anywhere but to the two players. Stakes are capped at 1 SOL, and the
-  admin can replace the referee at any time (`chain/README.md`).
+  and the referee against the config, each answer's signer against the duel's two session keys. Rules can only be set
+  by the program's upgrade authority. A duel can be joined only with the referee's signature, only once, never by its
+  own creator and never by the referee. It pays only the first right answer it recorded, and only against the answer
+  sealed at join time. Every payout keeps the account rent-exempt until it closes.
+- **The referee's key** cannot play, choose a winner, change the question or the answer, or move the stakes anywhere
+  but back to the two players. At worst it can refuse to finish a duel, and then both stakes come back. Stakes are
+  capped at 1 SOL, and the admin can replace the referee at any time (`chain/README.md`).
 - **The referee** keeps its key in an environment variable and never in the code, trusts no message from a browser,
-  keeps the right answer to itself until the duel is over, and limits messages, connections and origins.
+  and limits messages, connections and origins.
 - **The page** runs only its own code: the build writes a Content-Security-Policy that allows the site's files, the
   referee and the Solana RPC, and nothing else. Fonts, images, clips and sounds are served by the site itself.
 - **The dependencies** are few and current, with no known vulnerabilities in `npm audit` at the time of writing; the
   tests run `npm audit` on every push.
 
-The program has not had an external audit. Plut00 runs on devnet, where nothing has value.
+What no program can stop: someone who knows the question bank (it is in this repository) or uses a bot answers faster,
+and the referee, which picks the question, could tell it to a friend beforehand. The program has not had an external
+audit. Plut00 runs on devnet, where nothing has value.
 
 ## Tests
 
 ```sh
 npm test                                       # the rules, the program's byte layouts, the join check, payouts
 PLUT00_TEST_RPC=http://127.0.0.1:8899 PLUT00_TEST_ADMIN=chain/keys/admin.json npm test
-                                               # + 15 on a local validator: the program and the referee with two wallets
+                                               # + 19 on a local validator: the program and the referee with two wallets
 PLUT00_TEST_RPC=… PLUT00_TEST_ADMIN=… npm run test:e2e
                                                # two browsers with test wallets play a duel and get paid on chain
 ```

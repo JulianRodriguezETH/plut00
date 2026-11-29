@@ -16,7 +16,7 @@ function useUntil(until) {
 }
 
 export default function Duel({ duel, onAnswer }) {
-  const { opponent, pot, payout, phase, question, left, total, missed, lockedUntil, lockMs, rivalLockedUntil, introMs, outcome, answer, note } = duel;
+  const { opponent, pot, payout, phase, question, left, total, missed, sent = [], lockedUntil, lockMs, rivalLockedUntil, introMs, outcome, answer, note } = duel;
   const locked = useUntil(lockedUntil);
   const rivalLocked = useUntil(rivalLockedUntil);
   const over = phase === 'over';
@@ -70,10 +70,11 @@ export default function Duel({ duel, onAnswer }) {
           <div className={`answers${locked && !over ? ' locked' : ''}`} style={{ '--lock': `${lockMs}ms` }}>
             {question.options.map((text, i) => {
               const miss = missed.includes(i) && !(over && i === answer);
+              const waiting = sent.includes(i) && !over;
               return (
                 <button key={text} style={{ '--i': i }}
-                        className={`answer${miss ? ' missed' : ''}${over && i === answer ? ' right' : ''}`}
-                        disabled={over || locked || miss}
+                        className={`answer${miss ? ' missed' : ''}${waiting ? ' sent' : ''}${over && i === answer ? ' right' : ''}`}
+                        disabled={over || locked || miss || waiting}
                         onPointerDown={(e) => { if (e.button === 0) onAnswer(i); }}
                         onClick={(e) => { if (e.detail === 0) onAnswer(i); }}>
                   <kbd>{KEYS[i]}</kbd>
