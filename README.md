@@ -6,7 +6,9 @@
 
 One question, two players, one pot. The first right answer takes it.
 
-**Play it at [plut00.aeisone.com](https://plut00.aeisone.com)**, on Solana devnet.
+**play it at. --  [plut00.aeisone.com](https://plut00.aeisone.com)** , 
+
+on Solana devnet.
 
 Plut00 is a trivia duel on Solana. Both players put up the same stake and see the same question at the same instant,
 with twelve seconds on the clock. The first right answer takes the pot, minus a 5% cut. Each answer locks you out for
