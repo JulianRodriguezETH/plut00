@@ -6,6 +6,8 @@
 
 One question, two players, one pot. The first right answer takes it.
 
+**Play it at [plut00.aeisone.com](https://plut00.aeisone.com)**, on Solana devnet.
+
 Plut00 is a trivia duel on Solana. Both players put up the same stake and see the same question at the same instant,
 with twelve seconds on the clock. The first right answer takes the pot, minus a 5% cut. Each answer locks you out for
 five seconds while your rival keeps playing. If nobody gets it, both stakes go back.
@@ -64,7 +66,7 @@ value.
 
 ## Play it
 
-Open the site, connect Phantom or Solflare set to **devnet**, pick a stake and find a duel. Devnet SOL is free at
+Open [plut00.aeisone.com](https://plut00.aeisone.com), connect Phantom or Solflare set to **devnet**, pick a stake and find a duel. Devnet SOL is free at
 [faucet.solana.com](https://faucet.solana.com).
 
 Keys: `Enter` finds a duel and plays again, `1` to `4` answer, `Esc` cancels a search.
