@@ -1,6 +1,6 @@
 // Runs after `next build`. Next writes small inline scripts into each page; this reads them, and allows exactly
 // those (by their hash) in a Content-Security-Policy, so the page runs nothing else: no injected script, no
-// outside host, no frame around it. The policy goes in two places:
+// outside host (but the YouTube player of the how-to-play video), no frame around it. The policy goes in two places:
 //   - a <meta> tag in every page, which works on any static host;
 //   - out/_headers, for hosts that read it (Cloudflare Pages, Netlify), with the headers a <meta> tag cannot carry.
 
@@ -30,6 +30,7 @@ const policy = [
   "img-src 'self' data:",
   "media-src 'self'",
   "font-src 'self'",
+  "frame-src https://www.youtube-nocookie.com",                    // the how-to-play video, and nothing else
   `connect-src ${connect}`,
   "manifest-src 'self'",
   "base-uri 'none'",
