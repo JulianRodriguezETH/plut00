@@ -289,6 +289,10 @@ a.ghost { display: inline-grid; place-items: center; text-decoration: none; }
 .howto li::before { content: counter(step); color: var(--ash); }
 .howto p { color: var(--ash); }
 .howto .primary { justify-self: start; }
+.howto .video { position: relative; aspect-ratio: 16 / 9; border: 1px solid var(--ash); background: #000; }
+.howto .video iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.howto .watch { color: var(--ash); justify-self: start; margin-top: -8px; }
+.howto .watch:hover { color: var(--bone); }
 
 /* ---------- short screens: the duel tightens so the frame keeps its size ---------- */
 

@@ -73,6 +73,8 @@ Open [plut00.aeisone.com](https://plut00.aeisone.com), connect Phantom or Solfla
 
 Keys: `Enter` finds a duel and plays again, `1` to `4` answer, `Esc` cancels a search.
 
+New to it? **[Watch how to play](https://www.youtube.com/watch?v=5FIU_kewzVM)**, or open *How to play* on the page.
+
 The page asks the wallet to sign once per duel, for the stake. It also puts 0.001 SOL in the duel's session key, which
 pays for the answers; what is left goes back to the wallet when the duel ends.
 

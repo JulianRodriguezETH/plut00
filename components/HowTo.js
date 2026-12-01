@@ -1,6 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { FEE_PERCENT, LOCK_MS, ROUND_SECONDS } from '@/lib/rules.mjs';
 
+// The Plut00 video. The player loads only while the dialog is open, from YouTube's no-cookie domain.
+export const VIDEO_ID = '5FIU_kewzVM';
+
 export default function HowTo({ open, onClose }) {
   const ref = useRef(null);
   useEffect(() => {
@@ -13,6 +16,15 @@ export default function HowTo({ open, onClose }) {
   return (
     <dialog ref={ref} className="howto" onClose={onClose} onClick={(e) => { if (e.target === ref.current) onClose(); }}>
       <h2>How to play</h2>
+      {open && (
+        <div className="video">
+          <iframe src={`https://www.youtube-nocookie.com/embed/${VIDEO_ID}?rel=0`} title="Plut00: how to play"
+            loading="lazy" allow="encrypted-media; picture-in-picture; web-share" allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin" />
+        </div>
+      )}
+      <a className="watch" href={`https://www.youtube.com/watch?v=${VIDEO_ID}`} target="_blank" rel="noopener noreferrer">
+        Watch the video on YouTube ↗</a>
       <ol>
         <li>Choose a stake. Your rival puts up the same; a pink number shows rivals already waiting. If you also play
           for less, a rival with a smaller stake can take you on at theirs.</li>
