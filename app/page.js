@@ -39,6 +39,7 @@ export default function Page() {
   const [status, setStatus] = useState(null);                   // what the wallet is being asked to do
   const [waiting, setWaiting] = useState({});                   // rivals waiting at each stake
   const [lower, setLower] = useState(true);                     // also play for less than the stake chosen
+  const [framed, setFramed] = useState(false);                  // shown inside another site's frame: refuse to play
   const match = useRef(null);
   const audio = useRef({});
   const soundOn = useRef(true);
@@ -49,6 +50,9 @@ export default function Page() {
   const duelNow = useRef(null);                                  // the duel as of the last render, for the answer handler
   const rpc = useRef(null);
   useEffect(() => { duelNow.current = duel; }, [duel]);
+  // GitHub Pages cannot send frame-ancestors or X-Frame-Options, so another site could load Plut00 in a hidden frame
+  // and trick a click on it (clickjacking). Inside any frame the game does not draw: it only offers its own tab.
+  useEffect(() => { try { if (window.top !== window.self) setFramed(true); } catch { setFramed(true); } }, []);
 
   useEffect(() => {
     try { if (localStorage.getItem('plut00.sound') === 'off') { setSound(false); soundOn.current = false; } } catch {}
@@ -212,6 +216,15 @@ export default function Page() {
   const goHome = useCallback(() => { setScreen('home'); setDuel(null); setResult(null); }, []);
 
   useEffect(() => () => { clearTimeout(reveal.current); leave(); }, [leave]);
+
+  if (framed) {
+    return (
+      <div className="shell framed">
+        <p>Plut00 only runs in its own tab.</p>
+        <a href="https://plut00.aeisone.com" target="_blank" rel="noopener noreferrer">Open plut00.aeisone.com ↗</a>
+      </div>
+    );
+  }
 
   return (
     <div className="shell">

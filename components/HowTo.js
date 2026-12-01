@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react';
 import { FEE_PERCENT, LOCK_MS, ROUND_SECONDS } from '@/lib/rules.mjs';
 
-// The Plut00 video. The player loads only while the dialog is open, from YouTube's no-cookie domain.
+// The Plut00 video. The player loads only while the dialog is open, from YouTube's no-cookie domain, in a sandbox:
+// it can play and open YouTube in a new tab, but it cannot navigate this page, open forms or reach the wallet.
 export const VIDEO_ID = '5FIU_kewzVM';
 
 export default function HowTo({ open, onClose }) {
@@ -19,7 +20,8 @@ export default function HowTo({ open, onClose }) {
       {open && (
         <div className="video">
           <iframe src={`https://www.youtube-nocookie.com/embed/${VIDEO_ID}?rel=0`} title="Plut00: how to play"
-            loading="lazy" allow="encrypted-media; picture-in-picture; web-share" allowFullScreen
+            loading="lazy" allow="encrypted-media; picture-in-picture; fullscreen" allowFullScreen
+            sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
             referrerPolicy="strict-origin-when-cross-origin" />
         </div>
       )}
