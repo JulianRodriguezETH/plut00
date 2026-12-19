@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { THEMES, CLOCKS, PRIZES, SKULL } from '@/lib/slots.mjs';
 import { asset } from '@/lib/base.mjs';
+import * as sfx from '@/lib/slot-sound.mjs';
 
 // The machine, drawn on a pixel grid like the type: a bone-white reliquary with the skull on top, a ring of bulbs,
 // columns of vertebrae and three windows. Its reels hold the parts of a question (theme, clock, prize), not fruit.
@@ -364,7 +365,9 @@ export default function Machine({ stops, spinning, lit = '', onStopped, compact 
     base.current = rest.current.slice();
     plans.current = [null, null, null];
     setLanded([false, false, false]);
-    const last = [0, 0, 0], fast = [false, false, false];
+    const last = base.current.slice(), fast = [false, false, false];
+    const cellAt = base.current.slice();                 // which symbol was last on the middle row, for the ratchet
+    sfx.lever();
     let prev = 0, raf = 0;
     const frame = (ms) => {
       const t = (ms - started.current) / 1000, dt = Math.max(t - prev, 1 / 240);
@@ -376,7 +379,10 @@ export default function Machine({ stops, spinning, lit = '', onStopped, compact 
         const p = base.current[r] + (still.current ? (plan && t >= plan.ts + plan.dur ? plan.P : 0) : placeAt(t, plan));
         const x = ((p % len) + len) % len;
         el.style.transform = `translate3d(0, calc(var(--cell) * ${-(len + x)}), 0)`;
-        const f = !still.current && t > 0.05 && (p - last[r]) / dt > 7;
+        const speed = Math.abs(p - last[r]) / dt;
+        const c = Math.floor(p + 0.5);
+        if (c !== cellAt[r]) { cellAt[r] = c; sfx.tick(r, speed); }
+        const f = !still.current && t > 0.05 && speed > 7;
         if (f !== fast[r]) { fast[r] = f; el.classList.toggle('fast', f); }
         last[r] = p;
       });
@@ -396,12 +402,17 @@ export default function Machine({ stops, spinning, lit = '', onStopped, compact 
     plans.current = stops.map((stop, r) => {
       const len = reels[r].length, plan = planStop(now, now + LAND[r], (((stop - base.current[r]) % len) + len) % len, len);
       end = Math.max(end, plan.ts + plan.dur);
-      timers.current.push(setTimeout(() => setLanded((l) => l.map((v, i) => (i === r ? true : v))), (plan.ts + plan.dur - now) * 1000));
+      timers.current.push(setTimeout(() => {
+        sfx.stop(r, reels[r][stop].key === SKULL);
+        setLanded((l) => l.map((v, i) => (i === r ? true : v)));
+      }, (plan.ts + plan.dur - now) * 1000));
       return plan;
     });
     timers.current.push(setTimeout(() => onStopped?.(), (end - now + SETTLE) * 1000));
     return () => timers.current.forEach(clearTimeout);
   }, [spinning, stops]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { if (lit === 'jackpot') sfx.jackpot(); }, [lit]);
 
   const state = (r) => (!spinning ? 'rest' : landed[r] ? 'landed' : 'turning');
 

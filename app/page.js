@@ -16,6 +16,7 @@ import HowTo from '@/components/HowTo';
 import Rolling from '@/components/Rolling';
 import Slots from '@/components/Slots';
 import { openSlots } from '@/lib/chain-slots.mjs';
+import * as slotSound from '@/lib/slot-sound.mjs';
 import { SLOT_STAKES } from '@/lib/slots.mjs';
 import { createChainMatch, wakeReferee, watchLobby, SOLANA_RPC, CLUSTER } from '@/lib/chain-match.mjs';
 import { watchWallets, connect, short } from '@/lib/wallet.mjs';
@@ -65,7 +66,7 @@ export default function Page() {
   useEffect(() => { try { if (window.top !== window.self) setFramed(true); } catch { setFramed(true); } }, []);
 
   useEffect(() => {
-    try { if (localStorage.getItem('plut00.sound') === 'off') { setSound(false); soundOn.current = false; } } catch {}
+    try { if (localStorage.getItem('plut00.sound') === 'off') { setSound(false); soundOn.current = false; slotSound.setSound(false); } } catch {}
     try { if (localStorage.getItem('plut00.lower') === 'off') setLower(false); } catch {}
     wakeReferee();                                               // free hosting sleeps when idle
     let stopLobby = () => {}, gone = false;
@@ -105,7 +106,7 @@ export default function Page() {
 
   const toggleSound = () => {
     const on = !sound;
-    setSound(on); soundOn.current = on;
+    setSound(on); soundOn.current = on; slotSound.setSound(on);
     if (!on) Object.values(audio.current).forEach((a) => a.pause());
     try { localStorage.setItem('plut00.sound', on ? 'on' : 'off'); } catch {}
   };
@@ -231,6 +232,7 @@ export default function Page() {
   const doSpin = useCallback(async () => {
     if (spinning.current || !account || funds < slotStake) return;
     spinning.current = true;
+    slotSound.wake();                                   // from the click, so the browser lets the machine make sound
     setNotice('');
     clearInterval(tick.current);
     const stake = slotStake;
