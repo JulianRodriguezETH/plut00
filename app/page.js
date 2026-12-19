@@ -240,7 +240,8 @@ export default function Page() {
     const showOver = (r) => {
       clearInterval(tick.current);
       setSpin({ phase: 'over', stops: r.out.reels, outcome: r.out, question: r.question, chosen: r.chosen, answer: r.answer, paid: r.paid, fair: r.fair, signature: r.signature });
-      play(r.paid > 0 ? 'win' : 'lose');
+      // a win on the machine has its own dark sound (three skulls play theirs from the machine); a loss is the duel's
+      if (r.paid > 0) { if (r.out.kind !== 'jackpot') slotSound.win(); } else play('lose');
       refreshBalance();
     };
     const onStopped = () => {
