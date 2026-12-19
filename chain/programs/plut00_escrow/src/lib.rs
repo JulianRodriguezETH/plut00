@@ -61,7 +61,7 @@ pub const MAX_ANSWERS: usize = 8; // each player can try each of the four option
 
 // ---- the lucky question. These tables must match lib/slots.mjs exactly.
 pub const SLOT_MIN_STAKE: u64 = 5_000_000; // 0.005 SOL
-pub const SLOT_MAX_STAKE: u64 = 100_000_000; // 0.1 SOL
+pub const SLOT_MAX_STAKE: u64 = 120_000_000; // 0.12 SOL
 pub const JACKPOT_X: u64 = 50;
 /// An answer still counts this long after the clock the player saw runs out (the time a transaction takes to land).
 pub const PICK_GRACE_SECS: i64 = 3;
@@ -1239,7 +1239,7 @@ mod tests {
     fn payouts() {
         assert_eq!(spin_payout(10_000_000, KIND_JACKPOT, 0).unwrap(), 500_000_000);
         assert_eq!(spin_payout(10_000_000, KIND_QUESTION, 16_000).unwrap(), 16_000_000);
-        assert_eq!(spin_payout(SLOT_MAX_STAKE, KIND_QUESTION, 60_000).unwrap(), 600_000_000);
+        assert_eq!(spin_payout(SLOT_MAX_STAKE, KIND_QUESTION, 60_000).unwrap(), 720_000_000);
         // the house never sets aside less than the most a spin can pay
         for bps in PRIZE_BPS {
             assert!(spin_payout(SLOT_MAX_STAKE, KIND_QUESTION, bps).unwrap() - SLOT_MAX_STAKE.min(spin_payout(SLOT_MAX_STAKE, KIND_QUESTION, bps).unwrap()) <= SLOT_MAX_STAKE * (JACKPOT_X - 1));

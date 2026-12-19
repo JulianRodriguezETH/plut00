@@ -152,3 +152,11 @@ test('an empty pack spins no more, and a new one can be bought over it', { skip 
   await run(await E.closePackIx({ player }), [player]);
   assert.equal((await E.fetchHouse(rpc)).reserved, 0n, 'nothing is left set aside');
 });
+
+test('the highest stake is 0.12 SOL', { skip }, async () => {
+  const session = await generateKeyPairSigner();
+  await fails(run(await E.buyPackIx({ player, stake: 120_000_001n, count: 1, session: session.address }), [player]), /outside the allowed range/i);
+  await run(await E.buyPackIx({ player, stake: 120_000_000n, count: 1, session: session.address }), [player]);
+  assert.equal((await E.fetchPack(rpc, player.address)).stake, 120_000_000n);
+  await run(await E.closePackIx({ player }), [player]);
+});

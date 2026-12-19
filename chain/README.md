@@ -21,7 +21,7 @@ The lucky question (slots), one player against the house:
 | `open_house` | the admin, once | Opens the house account; anyone can fund it with a plain SOL transfer. |
 | `withdraw_house` | the admin | Takes SOL out of the house, never what spins in play may need. |
 | `commit_seed` | the referee | Writes sha256(server seed) for a player's next spin, with the next commitment number. |
-| `spin` | the player (never the referee) | Puts up 0.005-0.1 SOL against that commitment with a seed of its own, funds a session key; the house sets aside 49 × the stake. |
+| `spin` | the player (never the referee) | Puts up 0.005-0.12 SOL against that commitment with a seed of its own, funds a session key; the house sets aside 49 × the stake. |
 | `reveal` | the referee | Shows its seed; the program checks it and reads the reels from sha256(server seed ‖ player seed ‖ spin address). With a question, posts it and its seal; the clock starts. |
 | `pick` | the spin's session key | Answers once, within the clock plus 3 s. |
 | `settle_spin` | the referee | Shows the sealed answer; pays stake × prize, or the jackpot, or keeps the stake. |
