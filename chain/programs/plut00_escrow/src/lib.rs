@@ -66,6 +66,7 @@ pub const JACKPOT_X: u64 = 50;
 /// An answer still counts this long after the clock the player saw runs out (the time a transaction takes to land).
 pub const PICK_GRACE_SECS: i64 = 3;
 pub const NO_PICK: u8 = u8::MAX;
+pub const MAX_PACK: u16 = 50; // the most spins one pack can hold
 /// Each reel reads one byte of the chance: a symbol covers as many of the 256 values as its weight. The last
 /// symbol of every reel is the skull.
 pub const THEME_WEIGHTS: [u16; 8] = [34, 34, 34, 34, 34, 34, 34, 18];
@@ -339,37 +340,73 @@ pub mod plut00_escrow {
         seed.commitment = [0u8; 32]; // used: the next spin needs a new one
         let seed_nonce = seed.nonce;
 
-        let reserve = stake.checked_mul(JACKPOT_X - 1).ok_or(EscrowError::Overflow)?;
-        let house = &mut ctx.accounts.house;
-        require!(reserve <= house_free(&house.to_account_info(), house.reserved)?, EscrowError::HouseTooSmall);
-        house.reserved = house.reserved.checked_add(reserve).ok_or(EscrowError::Overflow)?;
-
-        let s = &mut ctx.accounts.spin;
-        s.player = player;
-        s.session = session;
-        s.stake = stake;
-        s.spin_id = spin_id;
-        s.state = SpinState::Rolling;
-        s.commitment = commitment;
-        s.seed_nonce = seed_nonce;
-        s.player_seed = player_seed;
-        s.server_seed = [0u8; 32];
-        s.created_at = Clock::get()?.unix_timestamp;
-        s.reels = [0u8; 3];
-        s.kind = KIND_QUESTION;
-        s.prize_bps = 0;
-        s.answer_secs = 0;
-        s.question = Vec::new();
-        s.answer_seal = [0u8; 32];
-        s.question_at = 0;
-        s.choice = NO_PICK;
-        s.chosen_at = 0;
-        s.bump = ctx.bumps.spin;
-
+        open_spin(&mut ctx.accounts.house, &mut ctx.accounts.spin, player, session, stake, spin_id, commitment, seed_nonce, player_seed, ctx.bumps.spin)?;
+        let s = &ctx.accounts.spin;
         let p = ctx.accounts.player.to_account_info();
         transfer(CpiContext::new(System::id(), Transfer { from: p.clone(), to: s.to_account_info() }), stake)?;
         transfer(CpiContext::new(System::id(), Transfer { from: p, to: ctx.accounts.session.to_account_info() }), SESSION_LAMPORTS)?;
         emit!(SpinOpened { spin: s.key(), player, stake });
+        Ok(())
+    }
+
+    /// The player buys `count` spins at one stake, with one signature: their stakes (and the rent each spin
+    /// account will need, which comes back as each spin closes) go into the player's pack, and the session key
+    /// that will spin and answer for them gets its float. A player holds one pack at a time.
+    pub fn buy_pack(ctx: Context<BuyPack>, stake: u64, count: u16) -> Result<()> {
+        let config = &ctx.accounts.config;
+        require!(!config.paused, EscrowError::Paused);
+        require!(stake >= SLOT_MIN_STAKE && stake <= SLOT_MAX_STAKE, EscrowError::StakeOutOfRange);
+        require!(count >= 1 && count <= MAX_PACK, EscrowError::BadPack);
+        let player = ctx.accounts.player.key();
+        require_keys_neq!(player, config.referee, EscrowError::RefereeCannotPlay);
+        let session = ctx.accounts.session.key();
+        require!(session != player && session != config.referee, EscrowError::BadSession);
+        let pack = &mut ctx.accounts.pack;
+        require!(pack.left == 0, EscrowError::PackInUse);
+        pack.player = player;
+        pack.session = session;
+        pack.stake = stake;
+        pack.left = count;
+        pack.bump = ctx.bumps.pack;
+
+        let rent = Rent::get()?.minimum_balance(8 + SpinAccount::INIT_SPACE);
+        let each = stake.checked_add(rent).ok_or(EscrowError::Overflow)?;
+        let total = each.checked_mul(count as u64).ok_or(EscrowError::Overflow)?;
+        let p = ctx.accounts.player.to_account_info();
+        transfer(CpiContext::new(System::id(), Transfer { from: p.clone(), to: pack.to_account_info() }), total)?;
+        // the float: one spin account's rent (paid back to it on every spin) and its fees
+        let float = rent.checked_add(SESSION_LAMPORTS).ok_or(EscrowError::Overflow)?;
+        transfer(CpiContext::new(System::id(), Transfer { from: p, to: ctx.accounts.session.to_account_info() }), float)?;
+        emit!(PackBought { player, stake, count });
+        Ok(())
+    }
+
+    /// The pack's session key spins one of the pack's spins: no wallet signature. The spin belongs to the player
+    /// (its payout and its rent go to them), exactly as if they had spun it themselves.
+    pub fn spin_from_pack(ctx: Context<SpinFromPack>, spin_id: u64, player_seed: [u8; 32], commitment: [u8; 32]) -> Result<()> {
+        let config = &ctx.accounts.config;
+        require!(!config.paused, EscrowError::Paused);
+        let pack = &mut ctx.accounts.pack;
+        require!(pack.left > 0, EscrowError::PackEmpty);
+        let (player, session, stake) = (pack.player, pack.session, pack.stake);
+        pack.left -= 1;
+        let seed = &mut ctx.accounts.seed;
+        require!(commitment != [0u8; 32] && seed.commitment == commitment, EscrowError::BadCommitment);
+        seed.commitment = [0u8; 32];
+        let seed_nonce = seed.nonce;
+        open_spin(&mut ctx.accounts.house, &mut ctx.accounts.spin, player, session, stake, spin_id, commitment, seed_nonce, player_seed, ctx.bumps.spin)?;
+
+        // the stake moves from the pack into the spin; the rent the session key just paid goes back to it
+        let rent = Rent::get()?.minimum_balance(8 + SpinAccount::INIT_SPACE);
+        let pack_info = ctx.accounts.pack.to_account_info();
+        move_lamports(&pack_info, &ctx.accounts.spin.to_account_info(), stake)?;
+        move_lamports(&pack_info, &ctx.accounts.session.to_account_info(), rent)?;
+        emit!(SpinOpened { spin: ctx.accounts.spin.key(), player, stake });
+        Ok(())
+    }
+
+    /// The player takes back what is left in their pack (the spins not played, and its rent) and closes it.
+    pub fn close_pack(_ctx: Context<ClosePack>) -> Result<()> {
         Ok(())
     }
 
@@ -482,6 +519,46 @@ pub fn read_reels(chance: &[u8; 32]) -> ([u8; 3], u8, u64, i64) {
         KIND_QUESTION
     };
     (reels, kind, PRIZE_BPS[reels[2] as usize], CLOCK_SECS[reels[1] as usize])
+}
+
+/// Fills in a new spin and sets aside, out of the house, the most it could pay (the jackpot).
+#[allow(clippy::too_many_arguments)]
+fn open_spin(
+    house: &mut Account<House>,
+    s: &mut Account<SpinAccount>,
+    player: Pubkey,
+    session: Pubkey,
+    stake: u64,
+    spin_id: u64,
+    commitment: [u8; 32],
+    seed_nonce: u64,
+    player_seed: [u8; 32],
+    bump: u8,
+) -> Result<()> {
+    let reserve = stake.checked_mul(JACKPOT_X - 1).ok_or(EscrowError::Overflow)?;
+    require!(reserve <= house_free(&house.to_account_info(), house.reserved)?, EscrowError::HouseTooSmall);
+    house.reserved = house.reserved.checked_add(reserve).ok_or(EscrowError::Overflow)?;
+    s.player = player;
+    s.session = session;
+    s.stake = stake;
+    s.spin_id = spin_id;
+    s.state = SpinState::Rolling;
+    s.commitment = commitment;
+    s.seed_nonce = seed_nonce;
+    s.player_seed = player_seed;
+    s.server_seed = [0u8; 32];
+    s.created_at = Clock::get()?.unix_timestamp;
+    s.reels = [0u8; 3];
+    s.kind = KIND_QUESTION;
+    s.prize_bps = 0;
+    s.answer_secs = 0;
+    s.question = Vec::new();
+    s.answer_seal = [0u8; 32];
+    s.question_at = 0;
+    s.choice = NO_PICK;
+    s.chosen_at = 0;
+    s.bump = bump;
+    Ok(())
 }
 
 /// What a spin pays back in total (the stake included) when it is won.
@@ -837,6 +914,64 @@ pub struct SpinAccount {
     pub bump: u8,
 }
 
+/// Spins bought ahead at one stake, played by a session key without the wallet.
+#[account]
+#[derive(InitSpace)]
+pub struct Pack {
+    pub player: Pubkey,
+    pub session: Pubkey,
+    pub stake: u64,
+    /// Spins not played yet; the pack holds their stakes and spin rent.
+    pub left: u16,
+    pub bump: u8,
+}
+
+#[derive(Accounts)]
+pub struct BuyPack<'info> {
+    #[account(mut)]
+    pub player: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(init_if_needed, payer = player, space = 8 + Pack::INIT_SPACE, seeds = [b"pack", player.key().as_ref()], bump)]
+    pub pack: Account<'info, Pack>,
+    /// CHECK: a fresh key made by the player's page; it receives the float and signs the pack's spins and answers
+    #[account(mut)]
+    pub session: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+#[instruction(spin_id: u64)]
+pub struct SpinFromPack<'info> {
+    #[account(mut)]
+    pub session: Signer<'info>,
+    #[account(seeds = [b"config"], bump = config.bump)]
+    pub config: Account<'info, Config>,
+    #[account(mut, seeds = [b"pack", pack.player.as_ref()], bump = pack.bump, has_one = session @ EscrowError::BadSession)]
+    pub pack: Account<'info, Pack>,
+    #[account(mut, seeds = [b"seed", pack.player.as_ref()], bump = seed.bump)]
+    pub seed: Account<'info, Seed>,
+    #[account(mut, seeds = [b"house"], bump = house.bump)]
+    pub house: Account<'info, House>,
+    #[account(
+        init,
+        payer = session,
+        space = 8 + SpinAccount::INIT_SPACE,
+        seeds = [b"spin", pack.player.as_ref(), &spin_id.to_le_bytes()],
+        bump
+    )]
+    pub spin: Account<'info, SpinAccount>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct ClosePack<'info> {
+    #[account(mut)]
+    pub player: Signer<'info>,
+    #[account(mut, close = player, seeds = [b"pack", player.key().as_ref()], bump = pack.bump, has_one = player @ EscrowError::WrongPlayer)]
+    pub pack: Account<'info, Pack>,
+}
+
 #[derive(Accounts)]
 pub struct OpenHouse<'info> {
     #[account(mut)]
@@ -947,6 +1082,13 @@ pub struct ExpireSpin<'info> {
 }
 
 #[event]
+pub struct PackBought {
+    pub player: Pubkey,
+    pub stake: u64,
+    pub count: u16,
+}
+
+#[event]
 pub struct SpinOpened {
     pub spin: Pubkey,
     pub player: Pubkey,
@@ -1048,6 +1190,12 @@ pub enum EscrowError {
     HouseTooSmall,
     #[msg("That is not the commitment the referee made for this spin")]
     BadCommitment,
+    #[msg("A pack holds 1 to 50 spins")]
+    BadPack,
+    #[msg("This wallet still has spins in its pack: play them or take them back first")]
+    PackInUse,
+    #[msg("This pack has no spins left")]
+    PackEmpty,
 }
 
 #[cfg(test)]

@@ -104,6 +104,13 @@ late one leaves the stake in it. Stakes are 0.01, 0.025 or 0.05 devnet SOL.
   about 60% of the time gets back about 98% of what they stake; someone who knows every answer gets more. The question
   bank is public, so on devnet that is fine; it is not a design for real money.
 
+**Packs of spins.** A player can buy 10, 25 or 50 spins at one stake with a single wallet approval (`buy_pack`). The
+pack holds their stakes, and the rent each spin's account needs while it is open (it comes back as each spin closes);
+a session key made by the page then spins them (`spin_from_pack`) and answers, so the wallet is not asked again. What
+a pack's spin pays goes to the wallet, never to the key. The key is kept in the browser, so a pack can be played after
+a reload; `close_pack` (Cash out) returns the spins not played. A pack costs exactly its stakes: with a return of about
+98% a discount would make the house lose.
+
 `ADMIN_KEY=… FUND_SOL=3 npm run house` opens the house and puts SOL in it (see `scripts/house-setup.mjs`).
 
 ## Play it

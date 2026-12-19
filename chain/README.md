@@ -26,6 +26,9 @@ The lucky question (slots), one player against the house:
 | `pick` | the spin's session key | Answers once, within the clock plus 3 s. |
 | `settle_spin` | the referee | Shows the sealed answer; pays stake × prize, or the jackpot, or keeps the stake. |
 | `expire_spin` | anyone, past the time limit | An unshown roll pays the jackpot; an unjudged answer pays as right; no answer keeps the stake. |
+| `buy_pack` | the player | Buys 1-50 spins at one stake: their stakes and spin rent go into the player's pack; a session key gets a float. One pack at a time. |
+| `spin_from_pack` | the pack's session key | Spins one of them against the referee's commitment, as `spin` does, without the wallet; the spin is the player's. |
+| `close_pack` | the player | Takes back the spins not played (stakes and rent) and closes the pack. |
 
 The seal is `sha256(duel address ‖ salt ‖ right answer ‖ question)`, where the question is the JSON
 `{id, question, options}` exactly as `open_question` posts it.

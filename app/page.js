@@ -45,7 +45,9 @@ export default function Page() {
   const [lower, setLower] = useState(true);                     // also play for less than the stake chosen
   const [framed, setFramed] = useState(false);                  // shown inside another site's frame: refuse to play
   const [slotStake, setSlotStake] = useState(SLOT_STAKES[1]);
-  const [spin, setSpin] = useState(null);                       // the lucky question: what the machine shows
+  const [spin, setSpin] = useState(null);
+  const [pack, setPack] = useState(null);                       // the wallet's pack of spins: { left, stake, playable }
+  const [packBusy, setPackBusy] = useState(false);                       // the lucky question: what the machine shows
   const machine = useRef(null);                                  // the connection to the referee for the slots
   const spinning = useRef(false);
   const tick = useRef(0);
@@ -229,20 +231,52 @@ export default function Page() {
   const closeMachine = useCallback(() => { clearInterval(tick.current); try { machine.current?.close(); } catch {} machine.current = null; }, []);
   const openMachine = useCallback(() => { setNotice(''); setSpin({ phase: 'ready' }); setScreen('slots'); }, []);
 
+  const refreshPack = useCallback(async () => {
+    if (!account) { setPack(null); return; }
+    try { machine.current ||= await openSlots({ wallet: account }); setPack(await machine.current.pack()); } catch {}
+  }, [account]);
+  useEffect(() => { if (screen === 'slots') refreshPack(); }, [screen, refreshPack]);
+
+  const buyPack = useCallback(async (count) => {
+    if (spinning.current || packBusy || !account) return;
+    setPackBusy(true); setNotice('');
+    try {
+      machine.current ||= await openSlots({ wallet: account });
+      setPack(await machine.current.buyPack(slotStake, count, { onSign: () => setNotice('Approve the pack in your wallet.') }));
+      setNotice('');
+    } catch (error) {
+      setNotice(String(error?.message || 'The pack was not bought.'));
+    } finally { setPackBusy(false); refreshBalance(); }
+  }, [account, packBusy, slotStake, refreshBalance]);
+
+  const cashOut = useCallback(async () => {
+    if (spinning.current || packBusy || !account) return;
+    setPackBusy(true); setNotice('');
+    try {
+      machine.current ||= await openSlots({ wallet: account });
+      await machine.current.closePack({ onSign: () => setNotice('Approve taking the spins back in your wallet.') });
+      setPack(null); setNotice('');
+    } catch (error) {
+      setNotice(String(error?.message || 'The spins were not taken back.'));
+    } finally { setPackBusy(false); refreshBalance(); }
+  }, [account, packBusy, refreshBalance]);
+
   const doSpin = useCallback(async () => {
-    if (spinning.current || !account || funds < slotStake) return;
+    const fromPack = Boolean(pack?.playable && pack.left > 0);
+    if (spinning.current || packBusy || !account || (!fromPack && funds < slotStake)) return;
     spinning.current = true;
     slotSound.wake();                                   // from the click, so the browser lets the machine make sound
     setNotice('');
     clearInterval(tick.current);
-    const stake = slotStake;
+    const stake = fromPack ? pack.stake : slotStake;
     let landed = false, final = null, asked = null;
     const showOver = (r) => {
       clearInterval(tick.current);
-      setSpin({ phase: 'over', stops: r.out.reels, outcome: r.out, question: r.question, chosen: r.chosen, answer: r.answer, paid: r.paid, fair: r.fair, signature: r.signature });
-      // a win on the machine has its own dark sound (three skulls play theirs from the machine); a loss is the duel's
-      if (r.paid > 0) { if (r.out.kind !== 'jackpot') slotSound.win(); } else play('lose');
+      setSpin({ phase: 'over', stake, stops: r.out.reels, outcome: r.out, question: r.question, chosen: r.chosen, answer: r.answer, paid: r.paid, fair: r.fair, signature: r.signature });
+      // a win on the machine has its own short dark sound (three skulls play theirs from the machine); a loss is silent
+      if (r.paid > 0 && r.out.kind !== 'jackpot') slotSound.win();
       refreshBalance();
+      if (fromPack) refreshPack();
     };
     const onStopped = () => {
       landed = true;
@@ -254,13 +288,14 @@ export default function Page() {
         if (final) showOver(final);
       } else if (final) showOver(final);
     };
-    setSpin({ phase: 'spinning', stops: null, note: 'Getting the machine ready…' });
+    setSpin({ phase: 'spinning', stake, stops: null, note: 'Getting the machine ready…' });
     try {
       machine.current ||= await openSlots({ wallet: account });
       const r = await machine.current.spin(stake, {
         onSign: () => setSpin((x) => ({ ...x, note: 'Approve the spin in your wallet.' })),
-        onRolling: () => { refreshBalance(); setSpin((x) => ({ ...x, note: 'The chain is reading the reels…' })); },
+        onRolling: () => { refreshBalance(); if (fromPack) setPack((p) => p && { ...p, left: p.left - 1 }); setSpin((x) => ({ ...x, note: 'The chain is reading the reels…' })); },
         onQuestion: ({ out, question, seconds }) => { asked = { question, seconds }; setSpin((x) => ({ ...x, stops: out.reels, outcome: out, onStopped, note: '' })); },
+        fromPack,
       });
       if (!r.out) throw new Error(r.error || 'The spin could not be read back from the chain.');
       final = r;
@@ -272,10 +307,11 @@ export default function Page() {
       setNotice(String(error?.message || 'The spin did not go through.'));
       closeMachine();
       refreshBalance();
+      if (fromPack) refreshPack();
     } finally {
       spinning.current = false;
     }
-  }, [account, funds, slotStake, play, refreshBalance, closeMachine]);
+  }, [account, funds, slotStake, pack, packBusy, play, refreshBalance, refreshPack, closeMachine]);
 
   const pickAnswer = useCallback((index) => {
     const x = spinNow.current;
@@ -319,7 +355,7 @@ export default function Page() {
         {screen === 'duel' && duel && <Duel duel={duel} onAnswer={answer} />}
         {screen === 'slots' && (
           <Slots spin={spin} funds={funds} stake={slotStake} onStake={setSlotStake} onSpin={doSpin} onAnswer={pickAnswer}
-                 onHome={goHome} account={account} notice={notice} />
+                 onHome={goHome} account={account} notice={notice} pack={pack} packBusy={packBusy} onBuyPack={buyPack} onCashOut={cashOut} />
         )}
         {screen === 'result' && result && (
           <Result result={result} duel={duel} canReplay={Boolean(account) && funds >= stake}

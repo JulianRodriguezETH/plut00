@@ -118,3 +118,41 @@ test('spins a page never reported are revealed and settled by the sweep, so noth
   assert.equal(await E.fetchSpin(rpc, spin), null, 'the sweep closed it');
   assert.equal((await E.fetchHouse(rpc)).reserved, 0n);
 });
+
+test('a page buys a pack with one wallet signature and plays its spins without the wallet', { skip }, async () => {
+  const kp = await generateKeyPairSigner();
+  await fund(kp);
+  let signatures = 0;
+  const wallet = asWallet(kp);
+  const counted = { address: wallet.address, signTransaction: (bytes) => { signatures += 1; return wallet.signTransaction(bytes); } };
+  const machine = await openSlots({ wallet: counted, server: url, rpcUrl: RPC, io: (u, o) => connect(u, { ...o, extraHeaders: { origin: SITE }, forceNew: true }) });
+  assert.equal(await machine.pack(), null);
+  const pack = await machine.buyPack(10, 3);
+  assert.deepEqual(pack, { left: 3, stake: 10, playable: true });
+  assert.equal(signatures, 1, 'the wallet signed the pack, once');
+  for (let i = 3; i > 0; i--) {
+    const r = await machine.spin(10, { fromPack: true, onQuestion: ({ question }) => machine.pick(rightIndex(question)) });
+    assert.equal(r.error, null);
+    assert.equal(r.fair, true);
+    if (r.out.kind === 'question') assert.equal(r.paid, S.payoutOf(10, r.out, true));
+    const left = await machine.pack();
+    assert.equal(left?.left ?? 0, i - 1);
+  }
+  assert.equal(signatures, 1, 'no spin of the pack asked the wallet');
+  // the pack is used up: what its key held went back to the wallet
+  const p = await E.fetchPack(rpc, kp.address);
+  assert.equal(p.left, 0);
+  machine.close();
+
+  // a second pack, cashed out after one spin
+  const again = await machineFor(kp);
+  await again.buyPack(10, 4);
+  await again.spin(10, { fromPack: true, onQuestion: ({ question }) => again.pick(rightIndex(question)) });
+  const before = (await rpc.getBalance(kp.address, { commitment: 'confirmed' }).send()).value;
+  await again.closePack();
+  const after = (await rpc.getBalance(kp.address, { commitment: 'confirmed' }).send()).value;
+  const rent = await rpc.getMinimumBalanceForRentExemption(BigInt(E.SPIN_SIZE)).send();
+  assert.ok(after - before >= 3n * (10_000_000n + rent), 'the three spins not played came back');
+  assert.equal(await E.fetchPack(rpc, kp.address), null);
+  again.close();
+});

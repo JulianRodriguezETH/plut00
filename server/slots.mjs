@@ -1,7 +1,8 @@
 // The referee's side of the lucky question (slots). It never chooses a reel and never holds a stake:
 //
 //   slots:ready {wallet}         -> slots:committed {nonce}     sha256(server seed) is on chain for this wallet
-//   (the page spins on chain with the wallet, against that commitment, adding its own seed)
+//   (the page spins on chain with the wallet, or with its pack's session key, against that commitment, adding its
+//    own seed)
 //   slots:spun {spin}            -> slots:revealed              the seed is shown; the chain has read the reels, and
 //                                                                posted the question if they ask one
 //   (the page's session key picks on chain)
@@ -119,7 +120,11 @@ export function attachSlots({ rpc, referee, secret, programId = E.PROGRAM_ID, se
       if (now - window > 60_000) { window = now; commits = 0; }
       if (++commits > commitsPerMinute) return socket.emit('slots:failed', { reason: 'The machine is busy. Try again in a minute.' });
       const { value: funds } = await rpc.getBalance(wallet, { commitment: 'confirmed' }).send();
-      if (funds < MIN_BALANCE) return socket.emit('slots:failed', { reason: 'This wallet needs at least 0.015 devnet SOL to play.' });
+      if (funds < MIN_BALANCE) {
+        // a wallet that has put its SOL into a pack of spins can still play them
+        const pack = await E.fetchPack(rpc, wallet, programId).catch(() => null);
+        if (!pack || pack.left === 0) return socket.emit('slots:failed', { reason: 'This wallet needs at least 0.015 devnet SOL to play.' });
+      }
       committing.add(wallet);
       try {
         const nonce = (seed?.nonce ?? 0n) + 1n;
