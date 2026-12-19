@@ -78,7 +78,7 @@ of fruit:
 | Prize | what a right answer multiplies the stake by: × 1.1, 1.3, 1.6, 2.5, 4 or 6 | the skull eats the stake, no question |
 
 Three skulls is the jackpot: × 50, paid at once. A right answer in time pays stake × prize from the house; a wrong or
-late one leaves the stake in it. Stakes are 0.01, 0.025 or 0.05 devnet SOL.
+late one leaves the stake in it. Stakes are 0.025, 0.05 or 0.1 devnet SOL; a 0.1 spin needs 4.9 SOL free in the house, for its jackpot.
 
 ```
    page                              referee (server/slots.mjs)                       chain
