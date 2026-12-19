@@ -289,12 +289,13 @@ function Pic({ name }) {
 }
 
 /** One symbol, as the reel shows it: a picture for the theme or the skull, a number for the clock and the prize. */
-export function Symbol({ reel, index }) {
+export function Symbol({ reel, index, hit = false }) {
   const s = [THEMES, CLOCKS, PRIZES][reel][index];
-  if (s.key === SKULL) return <span className="sym skull-sym"><Pic name={SKULL} /></span>;
-  if (reel === 0) return <span className="sym"><Pic name={s.key} /></span>;
-  if (reel === 1) return <span className="sym num"><b>{s.seconds}</b></span>;
-  return <span className="sym num"><b>{s.key.replace('x', '×')}</b></span>;
+  const h = hit ? ' hit' : '';
+  if (s.key === SKULL) return <span className={`sym skull-sym${h}`}><Pic name={SKULL} /></span>;
+  if (reel === 0) return <span className={`sym${h}`}><Pic name={s.key} /></span>;
+  if (reel === 1) return <span className={`sym num${h}`}><b>{s.seconds}</b></span>;
+  return <span className={`sym num${h}`}><b>{s.key.replace('x', '×')}</b></span>;
 }
 
 const REEL_NAMES = ['Theme', 'Clock', 'Prize'];
@@ -350,12 +351,17 @@ export default function Machine({ stops, spinning, lit = '', onStopped, compact 
   const strips = [useRef(null), useRef(null), useRef(null)];
   const reels = [THEMES, CLOCKS, PRIZES];
   const still = useRef(false);
+  // each reel starts turning from where it rests, so nothing jumps when the spin begins
+  const rest = useRef([0, 1, 2].map((r) => restOf(r, stops)));
+  const base = useRef(rest.current);
+  if (!spinning) rest.current = [0, 1, 2].map((r) => restOf(r, stops));
 
   // the frames: each reel's strip is moved straight on the compositor, no re-render
   useEffect(() => {
     if (!spinning) return;
     still.current = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     started.current = performance.now();
+    base.current = rest.current.slice();
     plans.current = [null, null, null];
     setLanded([false, false, false]);
     const last = [0, 0, 0], fast = [false, false, false];
@@ -367,10 +373,10 @@ export default function Machine({ stops, spinning, lit = '', onStopped, compact 
         const el = strips[r].current;
         if (!el) return;
         const len = reel.length, plan = plans.current[r];
-        const p = still.current ? (plan && t >= plan.ts + plan.dur ? plan.P : last[r]) : placeAt(t, plan);
+        const p = base.current[r] + (still.current ? (plan && t >= plan.ts + plan.dur ? plan.P : 0) : placeAt(t, plan));
         const x = ((p % len) + len) % len;
         el.style.transform = `translate3d(0, calc(var(--cell) * ${-(len + x)}), 0)`;
-        const f = !still.current && (p - last[r]) / dt > 7;
+        const f = !still.current && t > 0.05 && (p - last[r]) / dt > 7;
         if (f !== fast[r]) { fast[r] = f; el.classList.toggle('fast', f); }
         last[r] = p;
       });
@@ -388,7 +394,7 @@ export default function Machine({ stops, spinning, lit = '', onStopped, compact 
     const now = (performance.now() - started.current) / 1000;
     let end = 0;
     plans.current = stops.map((stop, r) => {
-      const plan = planStop(now, now + LAND[r], stop, reels[r].length);
+      const len = reels[r].length, plan = planStop(now, now + LAND[r], (((stop - base.current[r]) % len) + len) % len, len);
       end = Math.max(end, plan.ts + plan.dur);
       timers.current.push(setTimeout(() => setLanded((l) => l.map((v, i) => (i === r ? true : v))), (plan.ts + plan.dur - now) * 1000));
       return plan;
@@ -413,17 +419,13 @@ export default function Machine({ stops, spinning, lit = '', onStopped, compact 
           {reels.map((reel, r) => (
             <div key={r} className={`window ${state(r)}`}>
               <div className="glass" aria-label={`${REEL_NAMES[r]}: ${stops && (landed[r] || !spinning) ? labelOf(r, stops[r]) : 'turning'}`}>
-                {spinning ? (
-                  <div className="strip" ref={strips[r]} style={{ transform: `translate3d(0, calc(var(--cell) * ${-reel.length}), 0)` }}>
-                    {[0, 1, 2].flatMap((k) => reel.map((_, i) => <Symbol key={`${k}-${i}`} reel={r} index={i} />))}
-                  </div>
-                ) : (
-                  <div className="strip still">
-                    <Symbol reel={r} index={stops ? stops[r] : r === 0 ? 0 : reel.length - 2} />
-                  </div>
-                )}
+                {/* the whole strip is always there, so the rows above and below show at rest too */}
+                <div className={`strip${spinning ? '' : ' still'}`} ref={strips[r]}
+                     style={{ transform: `translate3d(0, calc(var(--cell) * ${-(reel.length + (spinning ? rest.current[r] : restOf(r, stops)))}), 0)` }}>
+                  {[0, 1, 2].flatMap((k) => reel.map((_, i) => <Symbol key={`${k}-${i}`} reel={r} index={i} hit={!spinning && k === 1 && i === restOf(r, stops)} />))}
+                </div>
               </div>
-              <span className="caption" aria-hidden="true">{spinning && !landed[r] ? REEL_NAMES[r] : labelOf(r, stops ? stops[r] : r === 0 ? 0 : reel.length - 2)}</span>
+              <span className="caption" aria-hidden="true">{spinning && !landed[r] ? REEL_NAMES[r] : labelOf(r, restOf(r, stops))}</span>
             </div>
           ))}
         </div>
@@ -433,6 +435,11 @@ export default function Machine({ stops, spinning, lit = '', onStopped, compact 
       <div className="plinth" aria-hidden="true"><i /><i /><i /></div>
     </div>
   );
+}
+
+// where a reel sits when it is not turning
+function restOf(r, stops) {
+  return stops ? stops[r] : r === 0 ? 0 : [THEMES, CLOCKS, PRIZES][r].length - 2;
 }
 
 function labelOf(r, i) {
