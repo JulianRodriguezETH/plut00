@@ -296,6 +296,128 @@ a.ghost { display: inline-grid; place-items: center; text-decoration: none; }
 .framed { display: grid; place-content: center; gap: 14px; min-height: 100dvh; text-align: center; color: var(--ash); }
 .framed a { color: var(--bone); }
 
+/* ---------- the lucky question: the machine ---------- */
+/* A reliquary in bone white on the same pixel grid as the type, with the drawing behind it in the dark. The skull
+   climbs over the frame like the drawing does on the home screen. Bulbs chase while the reels turn; red still means
+   only lost. */
+
+.slots .box { place-items: center; padding: 18px clamp(14px, 4vw, 40px) 22px; gap: 16px; grid-template-rows: 1fr; overflow: visible; }
+.slots.asking .box { grid-template-rows: auto 1fr; align-content: start; }
+.slots .box > .machine, .slots .box > .backdrop { animation: none; }
+
+/* the drawing behind the machine, in the dark */
+.slots .backdrop { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; overflow: hidden; }
+.slots .backdrop picture { height: 100%; aspect-ratio: 960 / 1319; position: relative; }
+.slots .backdrop img { width: 100%; height: 100%; object-fit: contain; }
+.slots .backdrop .ink { opacity: 0.26; }
+.slots .backdrop .wash { position: absolute; inset: 0; mix-blend-mode: screen; opacity: 0.45; }
+.slots.asking .backdrop { opacity: 0.35; }
+
+.machine { --cell: 150px; --glass: 176px; position: relative; display: grid; justify-items: center; width: min(100%, 700px); }
+/* the skull climbs over the top of the frame; its clips' black drops out over the bone lines */
+.machine .crown { position: relative; z-index: 2; display: grid; place-items: center; width: 210px; height: 150px; margin: calc(var(--out) * -1 - 64px) 0 -40px; mix-blend-mode: screen; }
+.machine .head { width: 210px; height: 210px; object-fit: cover; }
+.machine .crown img.head { width: 150px; height: 150px; image-rendering: pixelated; }
+.machine .halo { position: absolute; left: 50%; top: 82px; width: 0; height: 0; pointer-events: none; }
+.machine .halo i { position: absolute; left: 0; top: 0; width: 8px; height: 8px; background: var(--bone); opacity: 0.6;
+  transform: rotate(calc(-180deg + var(--i) * 15deg)) translateX(132px); transform-origin: 0 0; }
+.machine.is-spinning .halo i { animation: chase 0.66s steps(1, end) infinite; animation-delay: calc(var(--i) * -0.05s); }
+.machine.lit-jackpot .halo i { animation: chase 0.24s steps(1, end) infinite; animation-delay: calc(var(--i) * -0.04s); }
+.machine.lit-lose .halo i { background: var(--blood); }
+
+/* the cabinet: a pixel frame with rosettes at the corners and beads along the edges */
+.machine .body { position: relative; width: 100%; padding: 30px 60px 10px; background: var(--void);
+  border: 52px solid transparent; border-image: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='36' height='36' viewBox='0 0 36 36' shape-rendering='crispEdges' fill='%23f2efe6'><rect x='0' y='0' width='36' height='1'/><rect x='0' y='1' width='1' height='1'/><rect x='2' y='1' width='1' height='1'/><rect x='12' y='1' width='1' height='1'/><rect x='23' y='1' width='1' height='1'/><rect x='33' y='1' width='1' height='1'/><rect x='35' y='1' width='1' height='1'/><rect x='0' y='2' width='36' height='1'/><rect x='0' y='3' width='1' height='1'/><rect x='2' y='3' width='3' height='1'/><rect x='8' y='3' width='2' height='1'/><rect x='12' y='3' width='1' height='1'/><rect x='23' y='3' width='1' height='1'/><rect x='26' y='3' width='2' height='1'/><rect x='31' y='3' width='3' height='1'/><rect x='35' y='3' width='1' height='1'/><rect x='0' y='4' width='1' height='1'/><rect x='2' y='4' width='2' height='1'/><rect x='6' y='4' width='1' height='1'/><rect x='9' y='4' width='2' height='1'/><rect x='12' y='4' width='1' height='1'/><rect x='23' y='4' width='1' height='1'/><rect x='25' y='4' width='2' height='1'/><rect x='29' y='4' width='1' height='1'/><rect x='32' y='4' width='2' height='1'/><rect x='35' y='4' width='1' height='1'/><rect x='0' y='5' width='1' height='1'/><rect x='2' y='5' width='1' height='1'/><rect x='6' y='5' width='1' height='1'/><rect x='10' y='5' width='1' height='1'/><rect x='12' y='5' width='1' height='1'/><rect x='23' y='5' width='1' height='1'/><rect x='25' y='5' width='1' height='1'/><rect x='29' y='5' width='1' height='1'/><rect x='33' y='5' width='1' height='1'/><rect x='35' y='5' width='1' height='1'/><rect x='0' y='6' width='1' height='1'/><rect x='2' y='6' width='1' height='1'/><rect x='4' y='6' width='5' height='1'/><rect x='10' y='6' width='1' height='1'/><rect x='12' y='6' width='3' height='1'/><rect x='17' y='6' width='2' height='1'/><rect x='21' y='6' width='3' height='1'/><rect x='25' y='6' width='1' height='1'/><rect x='27' y='6' width='5' height='1'/><rect x='33' y='6' width='1' height='1'/><rect x='35' y='6' width='1' height='1'/><rect x='0' y='7' width='1' height='1'/><rect x='2' y='7' width='1' height='1'/><rect x='6' y='7' width='1' height='1'/><rect x='10' y='7' width='1' height='1'/><rect x='12' y='7' width='3' height='1'/><rect x='17' y='7' width='2' height='1'/><rect x='21' y='7' width='3' height='1'/><rect x='25' y='7' width='1' height='1'/><rect x='29' y='7' width='1' height='1'/><rect x='33' y='7' width='1' height='1'/><rect x='35' y='7' width='1' height='1'/><rect x='0' y='8' width='1' height='1'/><rect x='2' y='8' width='2' height='1'/><rect x='6' y='8' width='1' height='1'/><rect x='9' y='8' width='2' height='1'/><rect x='12' y='8' width='1' height='1'/><rect x='23' y='8' width='1' height='1'/><rect x='25' y='8' width='2' height='1'/><rect x='29' y='8' width='1' height='1'/><rect x='32' y='8' width='2' height='1'/><rect x='35' y='8' width='1' height='1'/><rect x='0' y='9' width='1' height='1'/><rect x='2' y='9' width='3' height='1'/><rect x='8' y='9' width='2' height='1'/><rect x='12' y='9' width='1' height='1'/><rect x='23' y='9' width='1' height='1'/><rect x='26' y='9' width='2' height='1'/><rect x='31' y='9' width='3' height='1'/><rect x='35' y='9' width='1' height='1'/><rect x='0' y='10' width='1' height='1'/><rect x='2' y='10' width='1' height='1'/><rect x='4' y='10' width='5' height='1'/><rect x='12' y='10' width='1' height='1'/><rect x='23' y='10' width='1' height='1'/><rect x='27' y='10' width='5' height='1'/><rect x='33' y='10' width='1' height='1'/><rect x='35' y='10' width='1' height='1'/><rect x='0' y='11' width='1' height='1'/><rect x='2' y='11' width='1' height='1'/><rect x='12' y='11' width='1' height='1'/><rect x='23' y='11' width='1' height='1'/><rect x='33' y='11' width='1' height='1'/><rect x='35' y='11' width='1' height='1'/><rect x='0' y='12' width='36' height='1'/><rect x='0' y='13' width='1' height='1'/><rect x='2' y='13' width='1' height='1'/><rect x='6' y='13' width='2' height='1'/><rect x='12' y='13' width='1' height='1'/><rect x='23' y='13' width='1' height='1'/><rect x='28' y='13' width='2' height='1'/><rect x='33' y='13' width='1' height='1'/><rect x='35' y='13' width='1' height='1'/><rect x='0' y='14' width='1' height='1'/><rect x='2' y='14' width='1' height='1'/><rect x='6' y='14' width='2' height='1'/><rect x='12' y='14' width='1' height='1'/><rect x='23' y='14' width='1' height='1'/><rect x='28' y='14' width='2' height='1'/><rect x='33' y='14' width='1' height='1'/><rect x='35' y='14' width='1' height='1'/><rect x='0' y='15' width='1' height='1'/><rect x='2' y='15' width='1' height='1'/><rect x='12' y='15' width='1' height='1'/><rect x='23' y='15' width='1' height='1'/><rect x='33' y='15' width='1' height='1'/><rect x='35' y='15' width='1' height='1'/><rect x='0' y='16' width='1' height='1'/><rect x='2' y='16' width='1' height='1'/><rect x='12' y='16' width='1' height='1'/><rect x='23' y='16' width='1' height='1'/><rect x='33' y='16' width='1' height='1'/><rect x='35' y='16' width='1' height='1'/><rect x='0' y='17' width='1' height='1'/><rect x='2' y='17' width='1' height='1'/><rect x='6' y='17' width='2' height='1'/><rect x='12' y='17' width='1' height='1'/><rect x='23' y='17' width='1' height='1'/><rect x='28' y='17' width='2' height='1'/><rect x='33' y='17' width='1' height='1'/><rect x='35' y='17' width='1' height='1'/><rect x='0' y='18' width='1' height='1'/><rect x='2' y='18' width='1' height='1'/><rect x='6' y='18' width='2' height='1'/><rect x='12' y='18' width='1' height='1'/><rect x='23' y='18' width='1' height='1'/><rect x='28' y='18' width='2' height='1'/><rect x='33' y='18' width='1' height='1'/><rect x='35' y='18' width='1' height='1'/><rect x='0' y='19' width='1' height='1'/><rect x='2' y='19' width='1' height='1'/><rect x='12' y='19' width='1' height='1'/><rect x='23' y='19' width='1' height='1'/><rect x='33' y='19' width='1' height='1'/><rect x='35' y='19' width='1' height='1'/><rect x='0' y='20' width='1' height='1'/><rect x='2' y='20' width='1' height='1'/><rect x='12' y='20' width='1' height='1'/><rect x='23' y='20' width='1' height='1'/><rect x='33' y='20' width='1' height='1'/><rect x='35' y='20' width='1' height='1'/><rect x='0' y='21' width='1' height='1'/><rect x='2' y='21' width='1' height='1'/><rect x='6' y='21' width='2' height='1'/><rect x='12' y='21' width='1' height='1'/><rect x='23' y='21' width='1' height='1'/><rect x='28' y='21' width='2' height='1'/><rect x='33' y='21' width='1' height='1'/><rect x='35' y='21' width='1' height='1'/><rect x='0' y='22' width='1' height='1'/><rect x='2' y='22' width='1' height='1'/><rect x='6' y='22' width='2' height='1'/><rect x='12' y='22' width='1' height='1'/><rect x='23' y='22' width='1' height='1'/><rect x='28' y='22' width='2' height='1'/><rect x='33' y='22' width='1' height='1'/><rect x='35' y='22' width='1' height='1'/><rect x='0' y='23' width='36' height='1'/><rect x='0' y='24' width='1' height='1'/><rect x='2' y='24' width='1' height='1'/><rect x='12' y='24' width='1' height='1'/><rect x='23' y='24' width='1' height='1'/><rect x='33' y='24' width='1' height='1'/><rect x='35' y='24' width='1' height='1'/><rect x='0' y='25' width='1' height='1'/><rect x='2' y='25' width='1' height='1'/><rect x='4' y='25' width='5' height='1'/><rect x='12' y='25' width='1' height='1'/><rect x='23' y='25' width='1' height='1'/><rect x='27' y='25' width='5' height='1'/><rect x='33' y='25' width='1' height='1'/><rect x='35' y='25' width='1' height='1'/><rect x='0' y='26' width='1' height='1'/><rect x='2' y='26' width='3' height='1'/><rect x='8' y='26' width='2' height='1'/><rect x='12' y='26' width='1' height='1'/><rect x='23' y='26' width='1' height='1'/><rect x='26' y='26' width='2' height='1'/><rect x='31' y='26' width='3' height='1'/><rect x='35' y='26' width='1' height='1'/><rect x='0' y='27' width='1' height='1'/><rect x='2' y='27' width='2' height='1'/><rect x='6' y='27' width='1' height='1'/><rect x='9' y='27' width='2' height='1'/><rect x='12' y='27' width='1' height='1'/><rect x='23' y='27' width='1' height='1'/><rect x='25' y='27' width='2' height='1'/><rect x='29' y='27' width='1' height='1'/><rect x='32' y='27' width='2' height='1'/><rect x='35' y='27' width='1' height='1'/><rect x='0' y='28' width='1' height='1'/><rect x='2' y='28' width='1' height='1'/><rect x='6' y='28' width='1' height='1'/><rect x='10' y='28' width='1' height='1'/><rect x='12' y='28' width='3' height='1'/><rect x='17' y='28' width='2' height='1'/><rect x='21' y='28' width='3' height='1'/><rect x='25' y='28' width='1' height='1'/><rect x='29' y='28' width='1' height='1'/><rect x='33' y='28' width='1' height='1'/><rect x='35' y='28' width='1' height='1'/><rect x='0' y='29' width='1' height='1'/><rect x='2' y='29' width='1' height='1'/><rect x='4' y='29' width='5' height='1'/><rect x='10' y='29' width='1' height='1'/><rect x='12' y='29' width='3' height='1'/><rect x='17' y='29' width='2' height='1'/><rect x='21' y='29' width='3' height='1'/><rect x='25' y='29' width='1' height='1'/><rect x='27' y='29' width='5' height='1'/><rect x='33' y='29' width='1' height='1'/><rect x='35' y='29' width='1' height='1'/><rect x='0' y='30' width='1' height='1'/><rect x='2' y='30' width='1' height='1'/><rect x='6' y='30' width='1' height='1'/><rect x='10' y='30' width='1' height='1'/><rect x='12' y='30' width='1' height='1'/><rect x='23' y='30' width='1' height='1'/><rect x='25' y='30' width='1' height='1'/><rect x='29' y='30' width='1' height='1'/><rect x='33' y='30' width='1' height='1'/><rect x='35' y='30' width='1' height='1'/><rect x='0' y='31' width='1' height='1'/><rect x='2' y='31' width='2' height='1'/><rect x='6' y='31' width='1' height='1'/><rect x='9' y='31' width='2' height='1'/><rect x='12' y='31' width='1' height='1'/><rect x='23' y='31' width='1' height='1'/><rect x='25' y='31' width='2' height='1'/><rect x='29' y='31' width='1' height='1'/><rect x='32' y='31' width='2' height='1'/><rect x='35' y='31' width='1' height='1'/><rect x='0' y='32' width='1' height='1'/><rect x='2' y='32' width='3' height='1'/><rect x='8' y='32' width='2' height='1'/><rect x='12' y='32' width='1' height='1'/><rect x='23' y='32' width='1' height='1'/><rect x='26' y='32' width='2' height='1'/><rect x='31' y='32' width='3' height='1'/><rect x='35' y='32' width='1' height='1'/><rect x='0' y='33' width='36' height='1'/><rect x='0' y='34' width='1' height='1'/><rect x='2' y='34' width='1' height='1'/><rect x='12' y='34' width='1' height='1'/><rect x='23' y='34' width='1' height='1'/><rect x='33' y='34' width='1' height='1'/><rect x='35' y='34' width='1' height='1'/><rect x='0' y='35' width='36' height='1'/></svg>") 13 / 52px round; }
+
+/* columns of vertebrae on either side of the windows */
+.machine .filigree { position: absolute; top: 4px; bottom: 4px; width: 36px; background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8' shape-rendering='crispEdges' fill='%23f2efe6'><rect x='4' y='0' width='4' height='1'/><rect x='2' y='1' width='8' height='1'/><rect x='0' y='2' width='12' height='1'/><rect x='0' y='3' width='1' height='1'/><rect x='2' y='3' width='8' height='1'/><rect x='11' y='3' width='1' height='1'/><rect x='2' y='4' width='8' height='1'/><rect x='4' y='5' width='4' height='1'/><rect x='5' y='6' width='2' height='1'/><rect x='5' y='7' width='2' height='1'/></svg>") center top / 36px 24px repeat-y; opacity: 0.9; }
+.machine .filigree.left { left: 8px; }
+.machine .filigree.right { right: 8px; }
+
+/* bulbs across the top of the cabinet */
+.machine .bulbs { position: absolute; left: 50px; right: 50px; top: 4px; display: flex; justify-content: space-between; }
+.machine .bulbs i { width: 6px; height: 6px; background: var(--ash); opacity: 0.45; }
+.machine.is-spinning .bulbs i { animation: chase 0.66s steps(1, end) infinite; animation-delay: calc(var(--i) * -0.03s); }
+@keyframes chase { 0%, 49% { background: var(--bone); opacity: 1; } 50%, 100% { background: var(--ash); opacity: 0.35; } }
+.machine.lit-win .bulbs i { background: var(--bone); opacity: 1; }
+.machine.lit-jackpot .bulbs i { animation: chase 0.24s steps(1, end) infinite; animation-delay: calc(var(--i) * -0.04s); }
+.machine.lit-lose .bulbs i { background: var(--blood); opacity: 0.55; }
+
+/* the three windows */
+.machine .windows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.machine .window { display: grid; gap: 8px; justify-items: center; }
+.machine .label { color: var(--ash); line-height: 1; }
+.machine .glass { position: relative; width: 100%; max-width: 170px; height: var(--glass); overflow: hidden; border: 1px solid var(--bone); background: var(--void); }
+/* the drum curves away at the top and bottom */
+.machine .glass::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(var(--void), transparent 26%, transparent 74%, var(--void)); }
+.machine .glass::before { content: ''; position: absolute; left: -1px; right: -1px; top: 50%; height: 1px; background: var(--line); z-index: 1; }
+.machine .strip { display: grid; padding-top: calc((var(--glass) - var(--cell)) / 2); }
+.machine .turning .strip { animation: roll var(--d, 0.34s) linear infinite; filter: blur(0.7px); }
+.machine .landed .strip { transform: translateY(calc(var(--n) * var(--cell) * -1)); animation: land 0.52s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+@keyframes roll { to { transform: translateY(calc(var(--len) * var(--cell) * -1)); } }
+@keyframes land { from { transform: translateY(calc(var(--n) * var(--cell) * -1 + var(--cell) * 1.6)); } }
+.machine.lit-lose .glass { border-color: var(--blood); }
+
+.sym { height: var(--cell); display: grid; place-items: center; align-content: center; gap: 10px; color: var(--bone); }
+.sym svg { fill: currentColor; }
+.sym i { font-style: normal; color: var(--ash); line-height: 1; white-space: nowrap; }
+.sym.num { gap: 4px; }
+.sym.num b { font-family: var(--loud); font-size: 76px; line-height: 0.8; }
+.lit-lose .skull-sym { color: var(--blood); }
+
+/* while the question is up the machine shrinks into a header */
+.machine.compact { --cell: 70px; --glass: 78px; width: min(100%, 470px); }
+.machine.compact .crown, .machine.compact .filigree, .machine.compact .label, .machine.compact .plinth { display: none; }
+.machine.compact .body { padding: 14px 44px 4px; border-width: 34px; border-image-width: 34px; }
+.machine.compact .bulbs { top: 2px; }
+.machine.compact .sym { gap: 2px; }
+.machine.compact .sym svg { width: 33px; height: auto; }
+.machine.compact .sym.num b { font-size: 40px; }
+.machine.compact .sym i { font-size: 16px; }
+
+.machine .plinth { display: flex; gap: 10px; justify-content: center; width: 74%; height: 16px; border: 2px solid var(--bone); border-top: 0; margin-top: -2px; background: var(--void); }
+.machine .plinth i { flex: 1; border-right: 1px solid var(--line); }
+.machine .plinth i:last-child { border: 0; }
+
+.slots .ticket { width: 100%; align-self: start; display: grid; gap: 14px; }
+.slots .ticket > * { animation: arrive 0.22s var(--ease) both; }
+.slots .ticket .question { min-height: 0; font-size: 36px; }
+.slots .verdict { animation: arrive 0.3s var(--ease) both; }
+.slots .verdict h2 { font-family: var(--loud); font-size: 50px; line-height: 0.9; }
+.change.lost span { color: var(--blood); }
+
+.paytable { color: var(--ash); max-width: 560px; text-align: left; }
+.paytable summary { cursor: pointer; text-align: center; list-style: none; }
+.paytable summary::-webkit-details-marker { display: none; }
+.paytable summary:hover { color: var(--bone); }
+.paytable dl { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 8px 14px; margin: 14px 0 0; }
+.paytable dt { display: grid; place-items: center; }
+.paytable dd { margin: 0; }
+.paytable .sym { --cell: 40px; gap: 0; }
+.paytable .sym i { display: none; }
+.paytable .sym.num b { font-size: 30px; }
+
+@media (max-height: 780px) and (min-width: 761px) {
+  .machine { --cell: 112px; --glass: 132px; }
+  .machine .body { padding-top: 20px; padding-bottom: 4px; }
+  .machine.compact { --cell: 60px; --glass: 66px; }
+  .slots .ticket .question { font-size: 30px; }
+}
+@media (max-width: 760px) {
+  .machine { --cell: 96px; --glass: 112px; }
+  .machine .body { padding: 18px 12px 6px; border-width: 30px; border-image-width: 30px; }
+  .machine .windows { gap: 8px; }
+  .machine .filigree { display: none; }
+  .sym svg { width: 48px; height: auto; }
+  .sym.num b { font-size: 52px; }
+  .machine.compact { --cell: 56px; --glass: 62px; }
+  .machine.compact .body { padding: 10px 10px 2px; border-width: 24px; border-image-width: 24px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .machine .turning .strip, .machine .landed .strip, .machine.is-spinning .bulbs i, .machine.lit-jackpot .bulbs i,
+  .machine.is-spinning .halo i, .machine.lit-jackpot .halo i { animation: none; }
+}
+
 /* ---------- short screens: the duel tightens so the frame keeps its size ---------- */
 
 @media (max-height: 780px) and (min-width: 761px) {

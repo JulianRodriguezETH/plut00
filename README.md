@@ -66,6 +66,46 @@ value.
   it. Every minute the referee closes duels left behind. If it were gone for good, anyone can call `expire` after ten
   minutes and both stakes go back. What is left in the session keys goes back to the wallets at the end of the duel.
 
+## The lucky question (slots)
+
+One player against the house, on the same program. A machine with three reels builds one question instead of a line
+of fruit:
+
+| Reel | What it sets | A skull on it |
+| --- | --- | --- |
+| Theme | which part of the question bank the question comes from | any theme |
+| Clock | seconds to answer: 10, 8, 6 or 4 | 3 seconds |
+| Prize | what a right answer multiplies the stake by: × 1.1, 1.3, 1.6, 2.5, 4 or 6 | the skull eats the stake, no question |
+
+Three skulls is the jackpot: × 50, paid at once. A right answer in time pays stake × prize from the house; a wrong or
+late one leaves the stake in it. Stakes are 0.01, 0.025 or 0.05 devnet SOL.
+
+```
+   page                              referee (server/slots.mjs)                       chain
+    │ slots:ready ─────────────────►  │ commit_seed: sha256(server seed) ──────────► │
+    │ spin: stake + page seed + session key, against that commitment ──────────────► │ house sets aside × 49
+    │ slots:spun ──────────────────►  │ reveal: server seed (+ the question, sealed) ► │ reads the reels itself
+    │ pick (session key) ─────────────────────────────────────────────────────────► │
+    │ ◄──────────── slots:over {signature, salt, right} │ settle_spin ────────────► │ pays, or keeps the stake
+```
+
+- **Nobody chooses the reels.** The referee commits sha256 of its seed on chain before the spin; the page adds a seed
+  of its own in the spin; the program checks the referee's seed against the commitment and reads the reels from
+  sha256(server seed, page seed, spin address). The page reads it all back from the chain and checks it.
+- **The reels pick the question too.** `lib/slots.mjs` picks it from the public bank with the same bytes, so the page
+  knows which question the referee had to post, and says so if it posted another. Its right answer is sealed like a
+  duel's.
+- **Staying silent never pays the referee.** Past the time limit anyone can call `expire_spin`: a roll the referee
+  never showed pays the jackpot, and an answer it never judged pays as right. The referee derives its seeds from its
+  own key and a count kept on chain, so after a restart it finds them again and settles every spin left behind.
+- **The house always covers the spin.** A spin is taken only if the house can pay its jackpot on top of every spin
+  in play; the admin can never withdraw that part.
+- **The odds.** About 84% of spins ask a question, 16% are eaten, 0.09% are the jackpot. A player who answers right
+  about 60% of the time gets back about 98% of what they stake; someone who knows every answer gets more. The question
+  bank is public, so on devnet that is fine; it is not a design for real money.
+
+`ADMIN_KEY=… FUND_SOL=3 npm run house` opens the house and puts SOL in it (see `scripts/house-setup.mjs`).
+
 ## Play it
 
 Open [plut00.aeisone.com](https://plut00.aeisone.com), connect Phantom or Solflare set to **devnet**, pick a stake and find a duel. Devnet SOL is free at
@@ -107,12 +147,13 @@ every push to `main`. `render.yaml` describes the referee for Render.
 
 | Path | What is in it |
 | --- | --- |
-| `chain/programs/plut00_escrow` | The escrow program (Rust, Anchor 1.2): `create_duel`, `join_duel`, `open_question`, `answer`, `settle`, `cancel`, `expire`. |
+| `chain/programs/plut00_escrow` | The escrow program (Rust, Anchor 1.2): `create_duel`, `join_duel`, `open_question`, `answer`, `settle`, `cancel`, `expire`, and for the slots `open_house`, `withdraw_house`, `commit_seed`, `spin`, `reveal`, `pick`, `settle_spin`, `expire_spin`. |
 | `lib/escrow.mjs` | Instructions, accounts and transactions for the program, shared by the browser and the referee. |
 | `lib/chain-match.mjs` | A duel from the browser's side: deposits through the wallet, the session key, the question read from the chain, answers sent to it. |
 | `lib/wallet.mjs` | Wallets through the Wallet Standard: Phantom, Solflare, Backpack, with no wallet-specific code. |
 | `server/index.mjs` | The referee (socket.io): pairs players, posts the question, watches the answers land, reveals the sealed answer. |
 | `lib/rules.mjs`, `lib/questions.mjs` | Stakes, clock, lock, cut, and the questions. |
+| `lib/slots.mjs`, `lib/chain-slots.mjs`, `server/slots.mjs` | The lucky question: its reels and odds, the page's side, the referee's side. |
 | `app/`, `components/` | The page and one file per screen. |
 | `scripts/harden.mjs` | Runs after the build and writes the Content-Security-Policy. |
 | `scripts/chain-setup.mjs` | Sets the program's rules on chain (referee, treasury, fee, stake limits, time limit). |

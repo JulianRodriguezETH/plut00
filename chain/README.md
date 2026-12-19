@@ -14,6 +14,19 @@ Holds both stakes of a duel and pays them out. Anchor 1.2, Solana 3.1.
 | `settle` | the referee | Reveals salt and right answer; if they match the seal, pays the first right answer recorded the pot minus the duel's fee. No right answer: a tie, once the 15 s are over. A duel whose question never opened can only be a tie. |
 | `expire` | anyone, past the time limit | Each player gets their own stake back; for an open duel, the caller gets its network fee back from it. |
 
+The lucky question (slots), one player against the house:
+
+| Instruction | Who | What happens |
+| --- | --- | --- |
+| `open_house` | the admin, once | Opens the house account; anyone can fund it with a plain SOL transfer. |
+| `withdraw_house` | the admin | Takes SOL out of the house, never what spins in play may need. |
+| `commit_seed` | the referee | Writes sha256(server seed) for a player's next spin, with the next commitment number. |
+| `spin` | the player (never the referee) | Puts up 0.005-0.1 SOL against that commitment with a seed of its own, funds a session key; the house sets aside 49 × the stake. |
+| `reveal` | the referee | Shows its seed; the program checks it and reads the reels from sha256(server seed ‖ player seed ‖ spin address). With a question, posts it and its seal; the clock starts. |
+| `pick` | the spin's session key | Answers once, within the clock plus 3 s. |
+| `settle_spin` | the referee | Shows the sealed answer; pays stake × prize, or the jackpot, or keeps the stake. |
+| `expire_spin` | anyone, past the time limit | An unshown roll pays the jackpot; an unjudged answer pays as right; no answer keeps the stake. |
+
 The seal is `sha256(duel address ‖ salt ‖ right answer ‖ question)`, where the question is the JSON
 `{id, question, options}` exactly as `open_question` posts it.
 
@@ -30,7 +43,7 @@ solana-keygen new --no-bip39-passphrase -o keys/admin.json
 solana-test-validator --reset \
   --upgradeable-program 6YCgVFbXRxxjyCpszV2hpKPcKkPMM5DQx1n6A62eTjXX target/deploy/plut00_escrow.so "$(solana-keygen pubkey keys/admin.json)"
 # in the project root:
-PLUT00_TEST_RPC=http://127.0.0.1:8899 PLUT00_TEST_ADMIN=chain/keys/admin.json npm test
+PLUT00_TEST_RPC=http://127.0.0.1:8899 PLUT00_TEST_ADMIN=chain/keys/admin.json node --test --test-concurrency=1 test/ test/chain/
 ```
 
 ## Deploy your own
@@ -54,3 +67,17 @@ ADMIN_KEY=keys/admin.json REFEREE_KEY=keys/referee-new.json npm run chain:setup 
 ```
 
 Duels locked under the old key can still be closed with `expire` once their time runs out.
+
+## Upgrade an existing deployment (adds the slots)
+
+The slots are new instructions in the same program: the duels and their accounts are untouched. The new build is
+bigger, so the program account may need room first:
+
+```sh
+cargo-build-sbf --manifest-path programs/plut00_escrow/Cargo.toml --sbf-out-dir target/deploy
+solana program extend 6YCgVFbXRxxjyCpszV2hpKPcKkPMM5DQx1n6A62eTjXX 60000 -u devnet -k keys/admin.json     # only if deploy says it is too small
+solana program deploy target/deploy/plut00_escrow.so --program-id 6YCgVFbXRxxjyCpszV2hpKPcKkPMM5DQx1n6A62eTjXX -u devnet -k keys/admin.json
+ADMIN_KEY=keys/admin.json FUND_SOL=3 node ../scripts/house-setup.mjs        # opens the house and funds it
+```
+
+Then restart the referee with the same `REFEREE_SECRET_KEY` (it derives the slots' seeds from it).

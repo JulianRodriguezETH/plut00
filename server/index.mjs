@@ -20,6 +20,8 @@
 //                                  -> settling / win / lose / draw {signature, salt, right}
 //   cancel                         -> refunded {signature}
 //
+// The lucky question (slots) has its own messages, in server/slots.mjs.
+//
 // Nothing a browser says is taken on trust: every deposit and every answer is read from the chain.
 // Every minute the server also looks for duels left behind (a tab closed mid-deposit, a restart) and closes them.
 // If the server disappears for good, anyone can call the program's `expire` to get stakes back.
@@ -35,6 +37,7 @@ import { Server } from 'socket.io';
 import { address, createKeyPairSignerFromBytes, createSolanaRpc, getBase64EncodedWireTransaction, getTransactionEncoder, partiallySignTransaction, signTransaction } from '@solana/kit';
 import { drawQuestion, STAKES, ROUND_SECONDS, LOCK_MS, INTRO_MS } from '../lib/rules.mjs';
 import * as E from '../lib/escrow.mjs';
+import { attachSlots } from './slots.mjs';
 import pkg from '../package.json' with { type: 'json' };
 
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
@@ -107,6 +110,9 @@ export async function startServer({
     const tx = await E.buildTransaction(rpc, { feePayer: referee.address, instructions: [instruction] });
     return E.sendAndConfirm(rpc, await signTransaction([referee.keyPair], tx));
   }
+
+  // the lucky question: one player against the house, with seeds this server commits before each spin
+  const slots = attachSlots({ rpc, referee, secret: Uint8Array.from(JSON.parse(refereeSecret)), programId, send, log });
 
   /** Looks for the duel on chain until `check` holds, for up to verifyForMs. */
   async function seen(duelAddress, check) {
@@ -468,6 +474,7 @@ export async function startServer({
     } finally {
       sweeping = false;
     }
+    await slots.sweep().catch((error) => log('slots sweep failed', error.message));
   }
   const sweeper = setInterval(sweep, sweepEveryMs);
   sweep();
@@ -492,7 +499,7 @@ export async function startServer({
       if (now - windowStart > budget.perMs) { windowStart = now; spent = 0; }
       return ++spent <= budget.messages;
     };
-    for (const [event, handle] of Object.entries(handlers)) {
+    for (const [event, handle] of Object.entries({ ...handlers, ...slots.handlers })) {
       socket.on(event, (payload) => {
         if (!withinBudget()) return socket.disconnect(true);
         Promise.resolve().then(() => handle(socket, payload)).catch((error) => log('handler failed', event, error));

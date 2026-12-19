@@ -1,5 +1,5 @@
 'use client';
-// Plut00: the whole game is one page. Four screens take turns (home, queue, duel, result), each drawing the same
+// Plut00: the whole game is one page. Five screens take turns (home, queue, duel, result, slots), each drawing the same
 // frame in the same place, so the frame seems never to move. This file holds the flow; the screens are in /components
 // and the rules in /lib.
 //
@@ -14,6 +14,9 @@ import Duel from '@/components/Duel';
 import Result from '@/components/Result';
 import HowTo from '@/components/HowTo';
 import Rolling from '@/components/Rolling';
+import Slots from '@/components/Slots';
+import { openSlots } from '@/lib/chain-slots.mjs';
+import { SLOT_STAKES } from '@/lib/slots.mjs';
 import { createChainMatch, wakeReferee, watchLobby, SOLANA_RPC, CLUSTER } from '@/lib/chain-match.mjs';
 import { watchWallets, connect, short } from '@/lib/wallet.mjs';
 import { takeDuelLock } from '@/lib/lock.mjs';
@@ -40,6 +43,12 @@ export default function Page() {
   const [waiting, setWaiting] = useState({});                   // rivals waiting at each stake
   const [lower, setLower] = useState(true);                     // also play for less than the stake chosen
   const [framed, setFramed] = useState(false);                  // shown inside another site's frame: refuse to play
+  const [slotStake, setSlotStake] = useState(SLOT_STAKES[1]);
+  const [spin, setSpin] = useState(null);                       // the lucky question: what the machine shows
+  const machine = useRef(null);                                  // the connection to the referee for the slots
+  const spinning = useRef(false);
+  const tick = useRef(0);
+  const spinNow = useRef(null);                                  // the machine as of the last render, for the answer handler
   const match = useRef(null);
   const audio = useRef({});
   const soundOn = useRef(true);
@@ -50,6 +59,7 @@ export default function Page() {
   const duelNow = useRef(null);                                  // the duel as of the last render, for the answer handler
   const rpc = useRef(null);
   useEffect(() => { duelNow.current = duel; }, [duel]);
+  useEffect(() => { spinNow.current = spin; }, [spin]);
   // GitHub Pages cannot send frame-ancestors or X-Frame-Options, so another site could load Plut00 in a hidden frame
   // and trick a click on it (clickjacking). Inside any frame the game does not draw: it only offers its own tab.
   useEffect(() => { try { if (window.top !== window.self) setFramed(true); } catch { setFramed(true); } }, []);
@@ -213,9 +223,68 @@ export default function Page() {
     match.current?.send('answer', index);
   }, []);
 
-  const goHome = useCallback(() => { setScreen('home'); setDuel(null); setResult(null); }, []);
+  // ---------- the lucky question ----------
 
-  useEffect(() => () => { clearTimeout(reveal.current); leave(); }, [leave]);
+  const closeMachine = useCallback(() => { clearInterval(tick.current); try { machine.current?.close(); } catch {} machine.current = null; }, []);
+  const openMachine = useCallback(() => { setNotice(''); setSpin({ phase: 'ready' }); setScreen('slots'); }, []);
+
+  const doSpin = useCallback(async () => {
+    if (spinning.current || !account || funds < slotStake) return;
+    spinning.current = true;
+    setNotice('');
+    clearInterval(tick.current);
+    const stake = slotStake;
+    let landed = false, final = null, asked = null;
+    const showOver = (r) => {
+      clearInterval(tick.current);
+      setSpin({ phase: 'over', stops: r.out.reels, outcome: r.out, question: r.question, chosen: r.chosen, answer: r.answer, paid: r.paid, fair: r.fair, signature: r.signature });
+      play(r.paid > 0 ? 'win' : 'lose');
+      refreshBalance();
+    };
+    const onStopped = () => {
+      landed = true;
+      if (asked) {
+        let left = asked.seconds;
+        setSpin((x) => ({ ...x, phase: 'question', question: asked.question, left, total: left, chosen: null }));
+        play('found');
+        tick.current = setInterval(() => { left -= 1; setSpin((x) => (x?.phase === 'question' ? { ...x, left: Math.max(left, 0) } : x)); if (left <= 0) clearInterval(tick.current); }, 1000);
+        if (final) showOver(final);
+      } else if (final) showOver(final);
+    };
+    setSpin({ phase: 'spinning', stops: null, note: 'Getting the machine ready…' });
+    try {
+      machine.current ||= await openSlots({ wallet: account });
+      const r = await machine.current.spin(stake, {
+        onSign: () => setSpin((x) => ({ ...x, note: 'Approve the spin in your wallet.' })),
+        onRolling: () => { refreshBalance(); setSpin((x) => ({ ...x, note: 'The chain is reading the reels…' })); },
+        onQuestion: ({ out, question, seconds }) => { asked = { question, seconds }; setSpin((x) => ({ ...x, stops: out.reels, outcome: out, onStopped, note: '' })); },
+      });
+      if (!r.out) throw new Error(r.error || 'The spin could not be read back from the chain.');
+      final = r;
+      if (!asked) setSpin((x) => ({ ...x, stops: r.out.reels, outcome: r.out, onStopped, note: '' }));     // no question: the reels stop, then the verdict
+      else if (landed) showOver(r);
+    } catch (error) {
+      clearInterval(tick.current);
+      setSpin({ phase: 'ready' });
+      setNotice(String(error?.message || 'The spin did not go through.'));
+      closeMachine();
+      refreshBalance();
+    } finally {
+      spinning.current = false;
+    }
+  }, [account, funds, slotStake, play, refreshBalance, closeMachine]);
+
+  const pickAnswer = useCallback((index) => {
+    const x = spinNow.current;
+    if (x?.phase !== 'question' || x.chosen != null || x.left <= 0) return;
+    spinNow.current = { ...x, chosen: index };                     // a second key press before the render does nothing
+    setSpin((y) => (y?.phase === 'question' ? { ...y, chosen: index } : y));
+    machine.current?.pick(index).then((ok) => { if (!ok) setSpin((y) => (y?.phase === 'question' ? { ...y, chosen: null, note: 'Too late: the time to answer was over.' } : y)); });
+  }, []);
+
+  const goHome = useCallback(() => { closeMachine(); setScreen('home'); setDuel(null); setResult(null); setSpin(null); }, [closeMachine]);
+
+  useEffect(() => () => { clearTimeout(reveal.current); leave(); closeMachine(); }, [leave, closeMachine]);
 
   if (framed) {
     return (
@@ -229,7 +298,7 @@ export default function Page() {
   return (
     <div className="shell">
       <header className="top">
-        <button className="wordmark" onClick={screen === 'duel' ? undefined : screen === 'queue' ? cancel : goHome} aria-label="Plut00, home">PLUT00</button>
+        <button className="wordmark" onClick={screen === 'duel' || (screen === 'slots' && spin?.phase !== 'ready' && spin?.phase !== 'over') ? undefined : screen === 'queue' ? cancel : goHome} aria-label="Plut00, home">PLUT00</button>
         {account && (
           <span className="balance" title="The connected wallet's balance on Solana devnet">
             <Rolling value={lamports != null ? Number(lamports / 1_000_000n) : 0} format={formatSol} data-testid="balance" /> devnet SOL
@@ -241,10 +310,14 @@ export default function Page() {
         {screen === 'home' && (
           <Home funds={funds} stake={stake} onStake={setStake} account={account} wallets={wallets}
                 onConnect={connectWallet} onDisconnect={disconnectWallet} waiting={waiting} lower={lower} onLower={toggleLower}
-                notice={notice} sound={sound} onSound={toggleSound} onHowTo={() => setHowTo(true)} onFind={findDuel} />
+                notice={notice} sound={sound} onSound={toggleSound} onHowTo={() => setHowTo(true)} onFind={findDuel} onSlots={openMachine} />
         )}
         {screen === 'queue' && <Queue stake={stake} status={status} onCancel={cancel} />}
         {screen === 'duel' && duel && <Duel duel={duel} onAnswer={answer} />}
+        {screen === 'slots' && (
+          <Slots spin={spin} funds={funds} stake={slotStake} onStake={setSlotStake} onSpin={doSpin} onAnswer={pickAnswer}
+                 onHome={goHome} account={account} notice={notice} />
+        )}
         {screen === 'result' && result && (
           <Result result={result} duel={duel} canReplay={Boolean(account) && funds >= stake}
                   onReplay={() => { setDuel(null); setResult(null); findDuel(); }} onHome={goHome} />

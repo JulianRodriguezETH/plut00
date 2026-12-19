@@ -5,7 +5,7 @@ import { short as shortAddress } from '@/lib/wallet.mjs';
 
 // `funds`: what can be staked, in thousandths of a SOL (the wallet's devnet SOL less the network fees).
 // `waiting`: how many rivals wait at each stake. `lower`: whether the player also accepts to play for less.
-export default function Home({ funds, stake, onStake, account, wallets, onConnect, onDisconnect, notice, sound, onSound, onHowTo, onFind,
+export default function Home({ funds, stake, onStake, account, wallets, onConnect, onDisconnect, notice, sound, onSound, onHowTo, onFind, onSlots,
   waiting = {}, lower, onLower }) {
   const short = !account || funds < stake;
   const art = useRef(null);
@@ -112,6 +112,7 @@ export default function Home({ funds, stake, onStake, account, wallets, onConnec
 
         <nav className="links" aria-label="Game">
           <button onClick={onHowTo}>How to play</button>
+          <button onClick={onSlots}>Slots</button>
           <button onClick={onSound} aria-pressed={sound}>{sound ? 'Sound on' : 'Sound off'}</button>
         </nav>
       </div>
