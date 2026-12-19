@@ -36,7 +36,7 @@ The seal is `sha256(duel address ‖ salt ‖ right answer ‖ question)`, where
 ## Build
 
 ```sh
-cargo-build-sbf --manifest-path programs/plut00_escrow/Cargo.toml --sbf-out-dir target/deploy
+cargo-build-sbf --manifest-path programs/plut00_escrow/Cargo.toml --sbf-out-dir target/deploy --arch v3
 ```
 
 ## Test on a local validator
@@ -53,7 +53,7 @@ PLUT00_TEST_RPC=http://127.0.0.1:8899 PLUT00_TEST_ADMIN=chain/keys/admin.json no
 
 ```sh
 solana-keygen new -o keys/program.json            # then put its address in declare_id! (lib.rs) and NEXT_PUBLIC_ESCROW_PROGRAM
-cargo-build-sbf --manifest-path programs/plut00_escrow/Cargo.toml --sbf-out-dir target/deploy
+cargo-build-sbf --manifest-path programs/plut00_escrow/Cargo.toml --sbf-out-dir target/deploy --arch v3
 solana program deploy target/deploy/plut00_escrow.so --program-id keys/program.json -u devnet
 ADMIN_KEY=~/.config/solana/id.json REFEREE_KEY=keys/referee.json npm run chain:setup
 ```
@@ -73,11 +73,12 @@ Duels locked under the old key can still be closed with `expire` once their time
 
 ## Upgrade an existing deployment (adds the slots)
 
-The slots are new instructions in the same program: the duels and their accounts are untouched. The new build is
+The slots are new instructions in the same program: the duels and their accounts are untouched. Deploys and upgrades
+only take sBPFv3 builds now (SIMD-0500), hence `--arch v3`. The new build is
 bigger, so the program account may need room first:
 
 ```sh
-cargo-build-sbf --manifest-path programs/plut00_escrow/Cargo.toml --sbf-out-dir target/deploy
+cargo-build-sbf --manifest-path programs/plut00_escrow/Cargo.toml --sbf-out-dir target/deploy --arch v3
 solana program extend 6YCgVFbXRxxjyCpszV2hpKPcKkPMM5DQx1n6A62eTjXX 60000 -u devnet -k keys/admin.json     # only if deploy says it is too small
 solana program deploy target/deploy/plut00_escrow.so --program-id 6YCgVFbXRxxjyCpszV2hpKPcKkPMM5DQx1n6A62eTjXX -u devnet -k keys/admin.json
 ADMIN_KEY=keys/admin.json FUND_SOL=3 node ../scripts/house-setup.mjs        # opens the house and funds it
